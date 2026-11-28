@@ -22,7 +22,7 @@ In **Choose lyrics…**, leave **Remember this version for this track** checked 
 
 ## Network and privacy
 
-Apple catalog verification, external lyric lookup, and the automatic update check are enabled by default and can each be disabled in Settings for fully offline operation.
+Apple catalog verification, external lyric lookup, and the automatic update check are enabled by default and can each be disabled in Settings for fully offline operation. If the settings file exists but cannot be read at startup (for example while another program has it locked), all three stay off until the next start, so a setting you turned off is never assumed to be on.
 
 - **GitHub Releases (updates)**: at startup and once a day, the app asks the GitHub API for this repository's latest release. The request carries only the app name and version as its User-Agent; no song or personal data is sent. When you choose to update, the release package is downloaded from GitHub and checked against the SHA-256 digest GitHub publishes for it before anything is installed. Turn off **Check for updates automatically** in the Advanced tab to stop the scheduled check; **Check for updates…** in the tray still works on demand.
 - **Apple iTunes Search API**: when local candidates are ambiguous, the app sends title and artist to verify the Apple catalog song ID.

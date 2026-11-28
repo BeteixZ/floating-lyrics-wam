@@ -113,6 +113,57 @@ public sealed class UpdateHandoffTests : IDisposable
     }
 
     [Fact]
+    public async Task WaitForStartup_ConfirmsOnlyOnceTheAppSignals()
+    {
+        var name = UpdateHandoff.NewSignalName();
+        using var started = UpdateHandoff.CreateSignal(name);
+        var waiting = Task.Run(() => UpdateHandoff.WaitForStartup(started, () => false, TimeSpan.FromSeconds(10)));
+        await Task.Delay(100);
+        Assert.False(waiting.IsCompleted);
+
+        Assert.True(UpdateHandoff.SignalReady(name));
+
+        Assert.Equal(UpdatedStartup.Confirmed, await waiting.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public void WaitForStartup_FailsWhenTheAppExitsFirst()
+    {
+        using var started = UpdateHandoff.CreateSignal(UpdateHandoff.NewSignalName());
+        Assert.Equal(UpdatedStartup.Exited, UpdateHandoff.WaitForStartup(started, () => true, TimeSpan.FromSeconds(10)));
+    }
+
+    [Fact]
+    public void WaitForStartup_FailsWhenTheAppConfirmedButThenDied()
+    {
+        var name = UpdateHandoff.NewSignalName();
+        using var started = UpdateHandoff.CreateSignal(name);
+        UpdateHandoff.SignalReady(name);
+        Assert.Equal(UpdatedStartup.Exited, UpdateHandoff.WaitForStartup(started, () => true, TimeSpan.FromSeconds(10)));
+    }
+
+    [Fact]
+    public void WaitForStartup_TimesOutWhileARunningAppNeverConfirms()
+    {
+        using var started = UpdateHandoff.CreateSignal(UpdateHandoff.NewSignalName());
+        Assert.Equal(UpdatedStartup.TimedOut,
+            UpdateHandoff.WaitForStartup(started, () => false, TimeSpan.FromMilliseconds(120)));
+    }
+
+    [Fact]
+    public void StartedSignal_IsFoundAfterTheUpdatedArgumentAndIgnoredWhenAbsentOrForeign()
+    {
+        var name = UpdateHandoff.NewSignalName();
+        Assert.Equal(name, UpdateInstaller.FindStartedSignal(
+            [UpdateInstaller.UpdatedArgument, UpdateInstaller.StartedArgument, name]));
+        // A 1.0 helper passes only --updated.
+        Assert.Null(UpdateInstaller.FindStartedSignal([UpdateInstaller.UpdatedArgument]));
+        Assert.Null(UpdateInstaller.FindStartedSignal(
+            [UpdateInstaller.UpdatedArgument, UpdateInstaller.StartedArgument, "Global\\SomethingElse"]));
+        Assert.Null(UpdateInstaller.FindStartedSignal([UpdateInstaller.UpdatedArgument, UpdateInstaller.StartedArgument]));
+    }
+
+    [Fact]
     public void FindLeftoverBackups_ListsOnlyRollbackFolders()
     {
         var installer = new UpdateInstaller(_root);

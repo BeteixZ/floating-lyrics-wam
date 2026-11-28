@@ -318,11 +318,15 @@ public sealed partial class LyricsRuntimeService : IAsyncDisposable
 
     public double? GetSongOffset(PlayerState player) => SongOffsets?.TryGetOffset(player.Artist, player.Title);
 
-    /// <summary>Persist a calibration for the song identified when the editor was opened.</summary>
-    public void SetSongOffset(PlayerState player, double offsetSeconds)
+    /// <summary>
+    /// Persist a calibration for the song identified when the editor was opened. False when it
+    /// could not be saved; it still applies until the app exits.
+    /// </summary>
+    public bool SetSongOffset(PlayerState player, double offsetSeconds)
     {
-        SongOffsets?.RememberOffset(player.Artist, player.Title, offsetSeconds);
+        var saved = SongOffsets?.RememberOffset(player.Artist, player.Title, offsetSeconds) ?? true;
         Interlocked.Exchange(ref _reloadSongOffset, 1);
+        return saved;
     }
 
     private void ResetClockState()

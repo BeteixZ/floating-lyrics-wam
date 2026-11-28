@@ -236,6 +236,8 @@
     "Tray.OpenLogs": "打开日志文件夹",
     "Settings.SaveFailed.Title": "设置无法保存",
     "Settings.SaveFailed.Text": "本次修改在退出前仍然有效。点击打开日志文件夹。",
+    "Settings.LoadFailed.Title": "无法读取设置",
+    "Settings.LoadFailed.Text": "本次以默认设置离线运行，下次启动时会重新读取；设置文件未被改动。本次修改在退出前有效。点击打开日志文件夹。",
     "App.Crash.Title": "Apple Music Lyrics 已停止",
     "App.Crash.Text": "Apple Music Lyrics 遇到意外错误，需要关闭。详细信息已保存到：\n{0}\n\n报告问题时请附上这个文件。",
     "Update.Window.Title": "软件更新",

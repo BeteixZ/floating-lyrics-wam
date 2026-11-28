@@ -8,5 +8,9 @@ public interface ISongOffsetStore
 {
     double? TryGetOffset(string? artist, string? title);
 
-    void RememberOffset(string? artist, string? title, double offsetSeconds);
+    /// <summary>
+    /// Remembers the offset and saves it. Returns false when it could not be saved; it then
+    /// applies until the app exits.
+    /// </summary>
+    bool RememberOffset(string? artist, string? title, double offsetSeconds);
 }

@@ -2517,7 +2517,10 @@ public sealed class LyricsRuntimeServiceTests
         public double? TryGetOffset(string? artist, string? title) =>
             _offsets.TryGetValue($"{artist}|{title}", out var offset) ? offset : null;
 
-        public void RememberOffset(string? artist, string? title, double offsetSeconds) =>
+        public bool RememberOffset(string? artist, string? title, double offsetSeconds)
+        {
             _offsets[$"{artist}|{title}"] = offsetSeconds;
+            return true;
+        }
     }
 }

@@ -45,6 +45,12 @@ public sealed class UpdateInstaller(string updatesRoot, TimeSpan? downloadIdleTi
     public const string ApplyArgument = "--apply-update";
     public const string UpdatedArgument = "--updated";
     public const string ReadyArgument = "--ready";
+    /// <summary>
+    /// Follows <see cref="UpdatedArgument"/> with a signal name. The updated app sets the signal
+    /// once it has started, and the helper keeps the backup until then. Helpers from 1.0 and
+    /// earlier pass no signal and only check that the app is still running after four seconds.
+    /// </summary>
+    public const string StartedArgument = "--started";
     private const string StagingPrefix = "staging-";
     private const string HelperPrefix = "helper-";
     private const string RollbackPrefix = "rollback-";
@@ -229,6 +235,18 @@ public sealed class UpdateInstaller(string updatesRoot, TimeSpan? downloadIdleTi
         return sourceDirectory.Length > 0 && targetDirectory.Length > 0;
     }
 
+    /// <summary>The signal an updated app sets once it has started, or null when none was passed.</summary>
+    public static string? FindStartedSignal(IReadOnlyList<string> args)
+    {
+        for (var index = 0; index + 1 < args.Count; index++)
+        {
+            if (args[index] == StartedArgument && UpdateHandoff.IsValidSignalName(args[index + 1]))
+                return args[index + 1];
+        }
+
+        return null;
+    }
+
     /// <summary>
     /// Backup folders an installation left behind. A helper deletes its backup once the new
     /// version is running or the old one is restored, so a remaining folder after no helper is
@@ -312,7 +330,7 @@ public sealed class UpdateInstaller(string updatesRoot, TimeSpan? downloadIdleTi
                 transaction.Replace(file, Path.GetRelativePath(source, file));
 
             if (startUpdatedApplication is not null && !startUpdatedApplication())
-                throw new IOException("The updated application exited during startup.");
+                throw new IOException("The updated application did not start.");
         }
         catch (Exception error)
         {

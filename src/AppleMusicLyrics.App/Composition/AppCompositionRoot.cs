@@ -26,7 +26,7 @@ public static class AppCompositionRoot
     public static AppRuntimeComposition Create()
     {
         var settingsStore = new IniSettingsStore(GetWritableDataPath("settings.ini"));
-        var settings = settingsStore.Load();
+        var settings = LoadSettings(settingsStore);
         var scanner = new AppleMusicCacheScanner(new TtmlLyricsParser());
         var playerProvider = new GlobalMediaSessionProvider(settings.AllowNonAppleMediaSessions);
         var catalogResolver = settings.CatalogLookupEnabled
@@ -78,6 +78,25 @@ public static class AppCompositionRoot
             externalProviders,
             externalCache,
             runtimeService);
+    }
+
+    /// <summary>
+    /// Loads the settings. When the file exists but cannot be read, the user may have turned
+    /// network access off in it, so this run stays offline instead of assuming the defaults,
+    /// which allow it: no Apple catalog lookup, online lyrics, or update check. The store does
+    /// not save over the unread file, so these values never replace the user's own.
+    /// </summary>
+    internal static AppSettings LoadSettings(IniSettingsStore store)
+    {
+        var settings = store.Load();
+        if (store.LoadFailed)
+        {
+            settings.CatalogLookupEnabled = false;
+            settings.ExternalLyricsEnabled = false;
+            settings.CheckForUpdates = false;
+        }
+
+        return settings;
     }
 
     internal static string GetWritableDataPath(string fileName)

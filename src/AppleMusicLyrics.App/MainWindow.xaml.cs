@@ -255,6 +255,7 @@ public partial class MainWindow : Window
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        ReportUnreadableSettings();
         StartUpdates();
         ApplyAdaptiveFontSizes();
         ApplyClickThrough();
@@ -270,6 +271,15 @@ public partial class MainWindow : Window
         if (_isClosed)
         {
             return;
+        }
+
+        if (App.CurrentUpdatedStartupCheck == App.UpdatedStartupCheck.AwaitingConfirmation)
+        {
+            // Just installed by an update: the helper keeps the previous version until this
+            // window has loaded, playback tracking has started, and the UI thread answers.
+            await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            if (_isClosed) return;
+            App.ConfirmUpdatedStartup();
         }
 
         if (App.IsSmokeTest)
@@ -2116,7 +2126,11 @@ public partial class MainWindow : Window
             showRelease: release => OpenUpdateWindow(checkNow: false, release),
             songOffset: player is { Title.Length: > 0 }
                 ? new SettingsWindow.SongOffsetEditor(player.Title, _runtimeService.GetSongOffset(player),
-                    value => _runtimeService.SetSongOffset(player, value))
+                    value =>
+                    {
+                        if (!_runtimeService.SetSongOffset(player, value))
+                            ReportSettingsSaveFailure("Could not save the song offset; it applies until the app exits", null);
+                    })
                 : null)
         {
             Owner = IsVisible ? this : null,
@@ -2306,19 +2320,36 @@ public partial class MainWindow : Window
         catch (Exception error) when (error is IOException or UnauthorizedAccessException
             or System.Security.SecurityException)
         {
-            ErrorLog.Report("Settings", "Could not save settings", error);
-            if (!_reportedSettingsSaveFailure && !_isClosed)
-            {
-                // Once per run: settings changes stay in effect until the app exits.
-                _reportedSettingsSaveFailure = true;
-                var text = LocalizationManager.Instance;
-                _trayIconController.ShowNotification(text.Text("Settings.SaveFailed.Title"),
-                    text.Text("Settings.SaveFailed.Text"), OpenLogFolder);
-            }
+            ReportSettingsSaveFailure("Could not save settings", error);
+        }
+    }
+
+    private void ReportSettingsSaveFailure(string message, Exception? error)
+    {
+        ErrorLog.Report("Settings", message, error);
+        if (!_reportedSettingsSaveFailure && !_isClosed)
+        {
+            // Once per run: settings changes stay in effect until the app exits.
+            _reportedSettingsSaveFailure = true;
+            var text = LocalizationManager.Instance;
+            _trayIconController.ShowNotification(text.Text("Settings.SaveFailed.Title"),
+                text.Text("Settings.SaveFailed.Text"), OpenLogFolder);
         }
     }
 
     private bool _reportedSettingsSaveFailure;
+
+    // The app runs offline on defaults until the settings file can be read at a later start.
+    private void ReportUnreadableSettings()
+    {
+        if (!_settingsStore.LoadFailed) return;
+        // This notice already says changes last until the app exits; the first save that fails
+        // does not need to repeat it.
+        _reportedSettingsSaveFailure = true;
+        var text = LocalizationManager.Instance;
+        _trayIconController.ShowNotification(text.Text("Settings.LoadFailed.Title"),
+            text.Text("Settings.LoadFailed.Text"), OpenLogFolder);
+    }
 
     private void OpenLogFolder()
     {

@@ -80,6 +80,71 @@ public sealed class SongOffsetStoreTests : IDisposable
         Assert.False(File.Exists(path));
     }
 
+    [Fact]
+    public void Remember_WhileTheFileIsLocked_KeepsItAndMergesLater()
+    {
+        var path = Path.Combine(_root, "offsets.json");
+        var writer = new SongOffsetStore(path);
+        writer.RememberOffset("Artist", "First", 0.1);
+        writer.RememberOffset("Artist", "Second", 0.2);
+        var original = File.ReadAllText(path);
+
+        var store = new SongOffsetStore(path);
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.Null(store.TryGetOffset("Artist", "First"));
+            Assert.False(store.RememberOffset("Artist", "Third", 0.3));
+            // Applies for this run even though it could not be saved.
+            Assert.Equal(0.3, store.TryGetOffset("Artist", "Third"));
+        }
+
+        Assert.Equal(original, File.ReadAllText(path));
+        Assert.Equal(0.1, store.TryGetOffset("Artist", "First"));
+        Assert.Equal(0.3, store.TryGetOffset("Artist", "Third"));
+
+        Assert.True(store.RememberOffset("Artist", "Fourth", 0.4));
+        var reloaded = new SongOffsetStore(path);
+        Assert.Equal(0.1, reloaded.TryGetOffset("Artist", "First"));
+        Assert.Equal(0.2, reloaded.TryGetOffset("Artist", "Second"));
+        Assert.Equal(0.3, reloaded.TryGetOffset("Artist", "Third"));
+        Assert.Equal(0.4, reloaded.TryGetOffset("Artist", "Fourth"));
+    }
+
+    [Fact]
+    public void Remember_ReportsAFailedWriteAndSavesWithTheNextChange()
+    {
+        var path = Path.Combine(_root, "offsets.json");
+        var store = new SongOffsetStore(path);
+        Assert.True(store.RememberOffset("Artist", "First", 0.1));
+
+        // Readable but not replaceable: the atomic move onto it fails.
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.False(store.RememberOffset("Artist", "Second", 0.2));
+            Assert.Equal(0.2, store.TryGetOffset("Artist", "Second"));
+        }
+
+        Assert.Empty(Directory.GetFiles(_root, "*.tmp"));
+        Assert.True(store.RememberOffset("Artist", "Third", 0.3));
+        var reloaded = new SongOffsetStore(path);
+        Assert.Equal(0.1, reloaded.TryGetOffset("Artist", "First"));
+        Assert.Equal(0.2, reloaded.TryGetOffset("Artist", "Second"));
+        Assert.Equal(0.3, reloaded.TryGetOffset("Artist", "Third"));
+    }
+
+    [Fact]
+    public void Remember_KeepsACopyOfACorruptFileBeforeReplacingIt()
+    {
+        var path = Path.Combine(_root, "corrupt.json");
+        File.WriteAllText(path, "{ not json");
+        var store = new SongOffsetStore(path);
+
+        Assert.True(store.RememberOffset("Artist", "Song", 0.9));
+
+        Assert.Equal("{ not json", File.ReadAllText(store.CorruptBackupPath));
+        Assert.Equal(0.9, new SongOffsetStore(path).TryGetOffset("Artist", "Song"));
+    }
+
     public void Dispose()
     {
         Directory.Delete(_root, recursive: true);
