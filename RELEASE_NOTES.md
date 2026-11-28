@@ -1,5 +1,29 @@
 # Release Notes
 
+## v1.0.1 - Safer settings and updates
+
+1.0.1 fixes cases where a locked file or a failed update could undo your choices or lose data.
+
+**Privacy**
+
+- If the settings file cannot be read at startup, the app now runs offline until the next start: no Apple catalog lookup, online lyrics or update check. Before, it ran on the defaults, which turn these on, even if you had turned them off. A notification says that the settings could not be read.
+
+**Per-song offsets**
+
+- Per-song offsets are no longer lost when `song-offsets.json` is briefly locked (for example by antivirus or a sync client). Offsets you set meanwhile apply right away and are added to the file once it can be read, instead of replacing everything in it.
+- If a per-song offset cannot be saved, a notification says so. It still applies until the app exits.
+- A damaged `song-offsets.json` is copied to `song-offsets.json.corrupt` before it is replaced.
+
+**Updates**
+
+- The installer keeps the previous version until the new one confirms that it has started: its window has loaded and it is following playback. If the new version closes before that, or does not confirm within a minute, the installer restores the previous version and starts it. Before, the installer only checked that the new version was still running after four seconds.
+
+The update to 1.0.1 itself is installed by the 1.0 installer, so the startup confirmation applies from the first update after 1.0.1.
+
+**Upgrading from 0.9.0 or later:** use **Update to 1.0.1** in the tray or **Check for updates…**. Settings, saved positions, per-song offsets, and the lyrics cache are kept. Versions before 0.9.0 have no updater: exit the old version from the tray and extract `AppleMusicLyrics-v1.0.1-win-x64.zip` over its folder once.
+
+Requirements remain Windows 10 version 19041 or later and the x64 .NET 10 Desktop Runtime.
+
 ## v1.0.0 - Reliability
 
 1.0 focuses on reliability: the app keeps working, or tells you what went wrong, when Windows, the settings file or an update misbehaves.
