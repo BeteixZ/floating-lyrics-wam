@@ -1,26 +1,30 @@
 # Release Notes
 
-## v1.0.1 - Safer settings and updates
+## v1.1.0 - Local lyrics, timing calibration and global shortcuts
 
-1.0.1 fixes cases where a locked file or a failed update could undo your choices or lose data.
+You can now import your own lyrics, adjust timing while you listen and control the overlay from any app. This release also improves matching for Chinese songs.
 
-**Privacy**
+**Find and choose lyrics**
 
-- If the settings file cannot be read at startup, the app now runs offline until the next start: no Apple catalog lookup, online lyrics or update check. Before, it ran on the defaults, which turn these on, even if you had turned them off. A notification says that the settings could not be read.
+- Open **Choose lyrics…** from the tray to preview a version in sync with playback or import a timed LRC or TTML file up to 2 MiB. Remembering a choice saves a local copy for that recording.
+- With Apple catalog verification enabled, NetEase Cloud Music and QQ Music first search and match using the title and artist from Apple's China mainland storefront for the same recording. The player's original names remain available as a fallback.
+- Traditional and Simplified Chinese versions of the same line no longer appear together as a lyric and its translation. The original text, word timing and optional pinyin are preserved.
+- **Search lyrics again** refreshes online results. With online lyrics off, you can still use previously downloaded lyrics if caching is enabled.
 
-**Per-song offsets**
+**Timing and keyboard controls**
 
-- Per-song offsets are no longer lost when `song-offsets.json` is briefly locked (for example by antivirus or a sync client). Offsets you set meanwhile apply right away and are added to the file once it can be read, instead of replacing everything in it.
-- If a per-song offset cannot be saved, a notification says so. It still applies until the app exits.
-- A damaged `song-offsets.json` is copied to `song-offsets.json.corrupt` before it is replaced.
+- Open **Timing calibration…** from the tray to preview changes to the default timing or the current recording. You can also save a separate correction for each Windows default audio output.
+- In **Global shortcuts…**, assign keys to show or hide lyrics, toggle click-through or translations, search again, or move a recording's lyrics earlier or later by 50 ms. All shortcuts start disabled.
 
-**Updates**
+**Settings and updates**
 
-- The installer keeps the previous version until the new one confirms that it has started: its window has loaded and it is following playback. If the new version closes before that, or does not confirm within a minute, the installer restores the previous version and starts it. Before, the installer only checked that the new version was still running after four seconds.
+- If settings cannot be read at startup, the app stays offline for that session. Changes to online lyric and catalog access take effect when you click **Apply** or **Save**.
+- A locked offsets file no longer causes earlier adjustments to be lost. The app reports save failures and backs up a damaged file before replacing it.
+- When updating from 1.1.0, the installer restores the previous version if the new app exits before confirming startup or fails to confirm within a minute. The upgrade to 1.1.0 itself uses your current installer.
 
-The update to 1.0.1 itself is installed by the 1.0 installer, so the startup confirmation applies from the first update after 1.0.1.
+**Upgrading**
 
-**Upgrading from 0.9.0 or later:** use **Update to 1.0.1** in the tray or **Check for updates…**. Settings, saved positions, per-song offsets, and the lyrics cache are kept. Versions before 0.9.0 have no updater: exit the old version from the tray and extract `AppleMusicLyrics-v1.0.1-win-x64.zip` over its folder once.
+From 0.9.0 or later, select **Check for updates…** in the tray. For older versions, exit the app and extract `AppleMusicLyrics-v1.1.0-win-x64.zip` over the existing folder.
 
 Requirements remain Windows 10 version 19041 or later and the x64 .NET 10 Desktop Runtime.
 
