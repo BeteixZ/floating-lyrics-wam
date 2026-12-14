@@ -8,9 +8,6 @@ namespace AppleMusicLyrics.Infrastructure.Windows.Configuration;
 /// <summary>Stores explicitly selected lyrics independently of the automatic provider cache.</summary>
 public sealed class SongLyricsChoiceStore(string directory) : ISongLyricsChoiceStore
 {
-    // SMTC can refine its duration after publishing the metadata. Keep nearby reports together
-    // while separating recordings with the same title, artist and album but different lengths.
-    private const double DurationToleranceSeconds = 1.0;
     private readonly object _gate = new();
 
     public LyricsChoice? Load(PlayerState player)
@@ -66,15 +63,10 @@ public sealed class SongLyricsChoiceStore(string directory) : ISongLyricsChoiceS
         }
     }
 
-    private string GetPath(PlayerState player)
-    {
-        string?[] metadata = [player.Title, player.Artist, player.Album, player.SourceAppId];
-        var key = JsonSerializer.SerializeToUtf8Bytes(metadata.Select(value => value?.Trim().ToUpperInvariant() ?? string.Empty));
-        return Path.Combine(directory, Convert.ToHexStringLower(SHA256.HashData(key)) + ".json");
-    }
+    private string GetPath(PlayerState player) => Path.Combine(directory, RecordingIdentity.Key(player) + ".json");
 
     private static SavedChoice? FindRecording(List<SavedChoice> entries, PlayerState player) =>
-        entries.Where(entry => Math.Abs(entry.Duration - player.Duration) <= DurationToleranceSeconds)
+        entries.Where(entry => Math.Abs(entry.Duration - player.Duration) <= RecordingIdentity.DurationToleranceSeconds)
             .MinBy(entry => Math.Abs(entry.Duration - player.Duration));
 
     private static List<SavedChoice> ReadEntries(string path)
@@ -94,4 +86,18 @@ public sealed class SongLyricsChoiceStore(string directory) : ISongLyricsChoiceS
     }
 
     private sealed record SavedChoice(double Duration, LyricsChoice Choice);
+}
+
+// Keep the same identity and tolerance for remembered lyrics and manual timing.
+// SMTC can refine the duration after it first publishes the track metadata.
+internal static class RecordingIdentity
+{
+    public const double DurationToleranceSeconds = 1;
+
+    public static string Key(PlayerState player)
+    {
+        string?[] metadata = [player.Title, player.Artist, player.Album, player.SourceAppId];
+        var key = JsonSerializer.SerializeToUtf8Bytes(metadata.Select(value => value?.Trim().ToUpperInvariant() ?? string.Empty));
+        return Convert.ToHexStringLower(SHA256.HashData(key));
+    }
 }

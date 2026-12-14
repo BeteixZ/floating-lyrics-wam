@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Text.Json;
 using AppleMusicLyrics.Core.Abstractions;
+using AppleMusicLyrics.Core.Models;
 
 namespace AppleMusicLyrics.Infrastructure.Windows.Configuration;
 
@@ -31,7 +33,11 @@ public sealed class SongOffsetStore : ISongOffsetStore
     /// <summary>Where a file with invalid JSON is copied before it is first replaced.</summary>
     public string CorruptBackupPath => _path + ".corrupt";
 
-    public double? TryGetOffset(string? artist, string? title)
+    public double? TryGetOffset(PlayerState player) => ReadOffset(player.Artist, player.Title, player);
+
+    public double? TryGetOffset(string? artist, string? title) => ReadOffset(artist, title, null);
+
+    private double? ReadOffset(string? artist, string? title, PlayerState? player)
     {
         var key = BuildKey(artist, title);
         if (key is null)
@@ -42,13 +48,18 @@ public sealed class SongOffsetStore : ISongOffsetStore
         lock (_gate)
         {
             var entries = TryEnsureLoaded() ?? _pending;
+            if (player is not null)
+            {
+                // Old artist/title entries remain the fallback until this recording is calibrated.
+                key = FindRecordingKey(entries, player) ?? key;
+            }
             if (!entries.TryGetValue(key, out var entry))
             {
                 return null;
             }
 
             entry.LastUsedTicks = DateTimeOffset.UtcNow.UtcTicks;
-            return entry.Offset;
+            return entry.FollowDefault ? null : entry.Offset;
         }
     }
 
@@ -57,10 +68,17 @@ public sealed class SongOffsetStore : ISongOffsetStore
     /// file could not be read or written. The offset then applies until the app exits, and is
     /// saved with the next change once the file can be read again.
     /// </summary>
-    public bool RememberOffset(string? artist, string? title, double offsetSeconds)
+    public bool RememberOffset(PlayerState player, double? offsetSeconds) =>
+        WriteOffset(player.Artist, player.Title, offsetSeconds, player);
+
+    public bool RememberOffset(string? artist, string? title, double offsetSeconds) =>
+        WriteOffset(artist, title, offsetSeconds, null);
+
+    private bool WriteOffset(string? artist, string? title, double? offsetSeconds, PlayerState? player)
     {
         var key = BuildKey(artist, title);
-        if (key is null || !double.IsFinite(offsetSeconds))
+        if (key is null || !double.IsFinite(offsetSeconds ?? 0)
+            || (player is not null && (!double.IsFinite(player.Duration) || player.Duration <= 0)))
         {
             return false;
         }
@@ -69,10 +87,23 @@ public sealed class SongOffsetStore : ISongOffsetStore
         {
             var entry = new SongOffsetEntry
             {
-                Offset = offsetSeconds,
+                Offset = offsetSeconds ?? 0,
+                FollowDefault = offsetSeconds is null,
                 LastUsedTicks = DateTimeOffset.UtcNow.UtcTicks,
             };
             var entries = TryEnsureLoaded();
+            if (player is not null)
+            {
+                var existing = FindRecordingKey(entries ?? _pending, player);
+                if (entries is not null && entry.FollowDefault && !entries.ContainsKey(key))
+                {
+                    // A marker is only needed to mask an artist/title value from an older version.
+                    if (existing is null) return true;
+                    entries.Remove(existing);
+                    return Save(entries);
+                }
+                key = existing ?? FormattableString.Invariant($"v2:{RecordingIdentity.Key(player)}:{player.Duration:R}");
+            }
             if (entries is null)
             {
                 // Saving now would replace every offset in the unread file with this one.
@@ -85,6 +116,28 @@ public sealed class SongOffsetStore : ISongOffsetStore
             Trim(entries);
             return Save(entries);
         }
+    }
+
+    private static string? FindRecordingKey(Dictionary<string, SongOffsetEntry> entries, PlayerState player) =>
+        FindRecordingKey(entries, $"v2:{RecordingIdentity.Key(player)}:", player.Duration);
+
+    private static string? FindRecordingKey(Dictionary<string, SongOffsetEntry> entries, string prefix, double duration)
+    {
+        string? match = null;
+        var best = double.PositiveInfinity;
+        foreach (var key in entries.Keys)
+        {
+            if (!key.StartsWith(prefix, StringComparison.Ordinal)
+                || !double.TryParse(key.AsSpan(prefix.Length), NumberStyles.Float, CultureInfo.InvariantCulture, out var saved))
+                continue;
+            var distance = Math.Abs(saved - duration);
+            if (distance <= RecordingIdentity.DurationToleranceSeconds && distance < best)
+            {
+                best = distance;
+                match = key;
+            }
+        }
+        return match;
     }
 
     private void Trim(Dictionary<string, SongOffsetEntry> entries)
@@ -112,7 +165,12 @@ public sealed class SongOffsetStore : ISongOffsetStore
 
         foreach (var (key, entry) in _pending)
         {
-            loaded[key] = entry;
+            var target = key;
+            var cut = key.LastIndexOf(':');
+            if (cut == 67 && key.StartsWith("v2:", StringComparison.Ordinal)
+                && double.TryParse(key.AsSpan(cut + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out var duration))
+                target = FindRecordingKey(loaded, key[..(cut + 1)], duration) ?? key;
+            loaded[target] = entry;
         }
 
         _pending.Clear();
@@ -125,11 +183,20 @@ public sealed class SongOffsetStore : ISongOffsetStore
     {
         try
         {
-            var json = File.ReadAllText(_path);
-            var loaded = JsonSerializer.Deserialize<Dictionary<string, SongOffsetEntry>>(json);
-            return loaded is null
-                ? new Dictionary<string, SongOffsetEntry>(StringComparer.Ordinal)
-                : new Dictionary<string, SongOffsetEntry>(loaded, StringComparer.Ordinal);
+            using var json = JsonDocument.Parse(File.ReadAllText(_path));
+            if (json.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException();
+
+            // Decode one song at a time. A bad value must neither reach Trim nor discard the
+            // other songs when the next save rewrites the file.
+            var loaded = new Dictionary<string, SongOffsetEntry>(StringComparer.Ordinal);
+            foreach (var property in json.RootElement.EnumerateObject())
+            {
+                if (!string.IsNullOrWhiteSpace(property.Name) && ReadEntry(property.Value) is { } entry)
+                    loaded[property.Name] = entry;
+                else
+                    _backUpBeforeSave = true;
+            }
+            return loaded;
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -146,6 +213,23 @@ public sealed class SongOffsetStore : ISongOffsetStore
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             // Locked or not readable right now: try again later instead of starting empty.
+            return null;
+        }
+    }
+
+    private static SongOffsetEntry? ReadEntry(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty(nameof(SongOffsetEntry.Offset), out _))
+            return null;
+
+        try
+        {
+            var entry = value.Deserialize<SongOffsetEntry>();
+            return entry is not null && double.IsFinite(entry.Offset)
+                && entry.LastUsedTicks >= 0 && entry.LastUsedTicks <= DateTime.MaxValue.Ticks ? entry : null;
+        }
+        catch (JsonException)
+        {
             return null;
         }
     }
@@ -221,6 +305,8 @@ public sealed class SongOffsetStore : ISongOffsetStore
     private sealed class SongOffsetEntry
     {
         public double Offset { get; set; }
+
+        public bool FollowDefault { get; set; }
 
         public long LastUsedTicks { get; set; }
     }

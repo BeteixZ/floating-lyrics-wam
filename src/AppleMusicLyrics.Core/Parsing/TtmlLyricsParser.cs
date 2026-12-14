@@ -51,6 +51,14 @@ public sealed class TtmlLyricsParser
         return ParseTtmlDocument(ttmlText).Lines;
     }
 
+    /// <summary>Preserves the timeline and native corrections of a standalone TTML file.</summary>
+    public LyricsDocument ParseTtml(XDocument xml, string sourceFile)
+    {
+        var parsed = ParseTtmlDocument(xml);
+        return new LyricsDocument(null, "success", sourceFile, DateTimeOffset.UtcNow,
+            parsed.Lines, parsed.DurationSeconds, parsed.LeadingSilenceSeconds, parsed.NativeOffsetSeconds);
+    }
+
     private static (JsonElement Resource, JsonElement Attributes) ResolvePayload(JsonElement root)
     {
         if (NonEmptyString(root, "ttmlLocalizations") is not null || NonEmptyString(root, "ttml") is not null)
@@ -94,13 +102,17 @@ public sealed class TtmlLyricsParser
             text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
     }
 
-    private static ParsedTtmlDocument ParseTtmlDocument(string ttmlText)
+    private static ParsedTtmlDocument ParseTtmlDocument(string ttmlText) =>
+        ParseTtmlDocument(XDocument.Parse(ttmlText, LoadOptions.PreserveWhitespace));
+
+    private static ParsedTtmlDocument ParseTtmlDocument(XDocument xml)
     {
-        var xml = XDocument.Parse(ttmlText, LoadOptions.PreserveWhitespace);
         var body = xml.Descendants().FirstOrDefault(element => element.Name.LocalName == "body");
         var paragraphs = body?.Descendants().Where(element => element.Name.LocalName == "p") ?? [];
         var translations = ReadTranslations(xml);
         var transliterations = ReadTransliterations(xml);
+        var readingLanguage = ReadMetadataGroups(xml, "transliterations", "transliteration")
+            .Attributes(XNamespace.Xml + "lang").FirstOrDefault()?.Value;
         var (romanizationsByKey, romanizationsByBegin) = ReadRomanizations(paragraphs);
         var lines = new List<LyricsLine>();
 
@@ -138,6 +150,8 @@ public sealed class TtmlLyricsParser
                 Translation: translation,
                 Romanization: romanization)
             {
+                Language = paragraph.AncestorsAndSelf().Attributes(XNamespace.Xml + "lang").FirstOrDefault()?.Value
+                    ?? readingLanguage,
                 VocalistId = ReadVocalistId(paragraph),
                 BackgroundVocals = backgroundVocals.Count > 0 ? backgroundVocals.ToArray() : null,
             };
@@ -212,10 +226,33 @@ public sealed class TtmlLyricsParser
 
     private static Dictionary<string, string> ReadTranslations(XDocument xml)
     {
-        // Observed Apple syllable-lyrics: iTunesMetadata/translations/translation/text[@for],
-        // keyed by the paragraph's itunes:key. Keep the first nonempty locale in file order;
-        // the present model holds one translation, not an arbitrary list of target languages.
-        return ReadKeyedText(ReadMetadataGroups(xml, "translations", "translation"));
+        // Apple puts a same-language replacement in the same list as subtitles. Exclude it
+        // before choosing the first text per key, so it cannot shadow a later real translation.
+        var source = xml.Root?.Attribute(XNamespace.Xml + "lang")?.Value;
+        return ReadKeyedText(ReadMetadataGroups(xml, "translations", "translation")
+            .Where(group => !IsChineseAlternative(source, group)));
+    }
+
+    private static bool IsChineseAlternative(string? source, XElement translation)
+    {
+        static string? Script(string? language)
+        {
+            var tags = language?.ToLowerInvariant().Split('-', '_');
+            if (tags is not ["zh", ..]) return null;
+            return tags.ElementAtOrDefault(1) switch
+            {
+                "hans" or "cn" or "sg" => "Hans",
+                "hant" or "tw" or "hk" or "mo" => "Hant",
+                null => "zh",
+                _ => null,
+            };
+        }
+
+        var original = Script(source);
+        var target = Script(translation.Attribute(XNamespace.Xml + "lang")?.Value);
+        if (original is null || target is null) return false;
+        return string.Equals(AttributeValue(translation, "type"), "replacement", StringComparison.OrdinalIgnoreCase)
+            || (original != "zh" && target != "zh" && original != target);
     }
 
     private static Dictionary<string, string> ReadTransliterations(XDocument xml)
@@ -296,6 +333,8 @@ public sealed class TtmlLyricsParser
             if (IsHiddenAuxiliary(child)) continue;
             if (HasRole(child, "x-translation"))
             {
+                var source = parent.AncestorsAndSelf().Attributes(XNamespace.Xml + "lang").FirstOrDefault()?.Value;
+                if (IsChineseAlternative(source, child)) continue;
                 var translation = PlainContent(child);
                 if (!string.IsNullOrWhiteSpace(translation)) translations?.Add(translation);
                 continue;

@@ -8,6 +8,8 @@ using AppleMusicLyrics.Core.Matching;
 using AppleMusicLyrics.Core.Models;
 using AppleMusicLyrics.Core.Parsing;
 using AppleMusicLyrics.Core.Sync;
+using AppleMusicLyrics.Infrastructure.Windows.Import;
+using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
 
 namespace AppleMusicLyrics.App;
 
@@ -17,6 +19,14 @@ public partial class LyricsSelectionWindow : Window
     private readonly CancellationTokenSource _lifetime = new();
     private readonly LyricsSynchronizer _previewSynchronizer = new();
     private readonly LocalizationManager _text = LocalizationManager.Instance;
+    private IReadOnlyList<LyricsChoice> _sourceChoices = [];
+    private LyricsChoice? _imported;
+    private string? _importedName;
+    private bool _importing;
+    private bool _updatingChoices;
+    private int _failedSources;
+    private LyricsDocument? _previewDocument;
+    private int? _previewLine;
     private bool _trackChanged;
     private bool _closed;
 
@@ -48,12 +58,16 @@ public partial class LyricsSelectionWindow : Window
             _lifetime.Cancel();
             SearchStatusText.Text = _text.Text("Lyrics.Selection.TrackChanged");
             ChoicesList.IsEnabled = RetryButton.IsEnabled = AutomaticButton.IsEnabled = UseButton.IsEnabled = false;
+            ImportButton.IsEnabled = false;
+            ImportStatusText.Visibility = Visibility.Collapsed;
             RememberChoiceCheckBox.IsEnabled = false;
         }
         else
         {
             AutomaticButton.IsEnabled = snapshot.CanManageLyrics && (snapshot.IsManualSelection || snapshot.HasRememberedLyrics);
-            UseButton.IsEnabled = snapshot.CanManageLyrics && ChoicesList.SelectedItem is ChoiceRow;
+            ImportButton.IsEnabled = snapshot.CanManageLyrics && !_importing;
+            UseButton.IsEnabled = ImportButton.IsEnabled && ChoicesList.SelectedItem is ChoiceRow;
+            UpdatePreview(snapshot);
         }
     }
 
@@ -69,11 +83,8 @@ public partial class LyricsSelectionWindow : Window
         {
             var result = await Task.Run(() => _runtime.SearchLyricsChoicesAsync(target, refresh, token), token);
             if (_closed || _trackChanged) return;
+            _failedSources = result.FailedSources;
             SetChoices(result.Choices, target);
-            SearchStatusText.Text = result.FailedSources > 0
-                ? _text.Format("Lyrics.Selection.PartialResults", result.Choices.Count, result.FailedSources)
-                : result.Choices.Count == 0 ? _text.Text("Lyrics.Selection.NoResults")
-                : _text.Format("Lyrics.Selection.Results", result.Choices.Count);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception)
@@ -86,16 +97,76 @@ public partial class LyricsSelectionWindow : Window
         }
     }
 
-    private void SetChoices(IReadOnlyList<LyricsChoice> choices, RuntimeSnapshot target)
+    private async void ImportButton_OnClick(object sender, RoutedEventArgs e)
     {
-        var previous = (ChoicesList.SelectedItem as ChoiceRow)?.Choice.Document.SourceFile;
-        var rows = choices.Select(choice =>
+        var picker = new OpenFileDialog
+        {
+            Title = _text.Text("Lyrics.Selection.Import"),
+            Filter = _text.Text("Lyrics.Selection.LocalFile") + " (*.lrc, *.ttml)|*.lrc;*.ttml",
+            RestoreDirectory = true,
+        };
+        if (picker.ShowDialog(this) == true) await ImportFileAsync(picker.FileName);
+    }
+
+    internal async Task ImportFileAsync(string path)
+    {
+        var target = _runtime.GetFrameSnapshot();
+        ObserveTrack(target);
+        if (_closed || _trackChanged || _importing || !target.CanManageLyrics || target.Player is not { } player) return;
+
+        _importing = true;
+        ImportButton.IsEnabled = UseButton.IsEnabled = false;
+        ImportStatusText.Text = _text.Text("Lyrics.Selection.Importing");
+        ImportStatusText.Visibility = Visibility.Visible;
+        var token = _lifetime.Token;
+        try
+        {
+            var choice = await Task.Run(() => LocalLyricsImporter.Read(path, player, token), token);
+            if (_closed || _trackChanged) return;
+            var snapshot = _runtime.GetFrameSnapshot();
+            ObserveTrack(snapshot);
+            if (_trackChanged) return;
+            _imported = choice;
+            _importedName = Path.GetFileName(path);
+            SetChoices(_sourceChoices, snapshot, choice.Document.SourceFile);
+            ImportStatusText.Visibility = Visibility.Collapsed;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (InvalidDataException) { ImportStatusText.Text = _text.Text("Lyrics.Selection.ImportTooLarge"); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            ImportStatusText.Text = _text.Text("Lyrics.Selection.ImportReadFailed");
+        }
+        catch (Exception error) when (error is FormatException or System.Xml.XmlException or ArgumentException
+            or OverflowException or System.Text.RegularExpressions.RegexMatchTimeoutException)
+        {
+            ImportStatusText.Text = _text.Text("Lyrics.Selection.ImportInvalid");
+        }
+        finally
+        {
+            _importing = false;
+            if (!_closed && !_trackChanged) ObserveTrack(_runtime.GetFrameSnapshot());
+        }
+    }
+
+    private void SetChoices(IReadOnlyList<LyricsChoice> choices, RuntimeSnapshot target, string? preferredSource = null)
+    {
+        // An in-flight search may finish after the file picker. Preserve the local preview.
+        _sourceChoices = choices;
+        var previous = preferredSource ?? (ChoicesList.SelectedItem as ChoiceRow)?.Choice.Document.SourceFile;
+        var candidates = _imported is null ? choices : choices.Prepend(_imported)
+            .DistinctBy(choice => choice.Document.SourceFile, StringComparer.OrdinalIgnoreCase);
+        var rows = candidates.Select(choice =>
         {
             var document = choice.Document;
-            var source = choice.ProviderName ?? OverlaySnapshotPresenter.GetSourceLabel(document, choice.Source, _text);
+            var source = string.IsNullOrWhiteSpace(choice.ProviderName)
+                ? OverlaySnapshotPresenter.GetSourceLabel(document, choice.Source, _text) : choice.ProviderName;
+            if (ReferenceEquals(choice, _imported)) source += " · " + _importedName;
             if (choice.Source == LyricsResolutionSource.AppleMusicCache && !ReferenceEquals(document, target.Document))
                 source = _text.Format("Lyrics.Selection.Unverified", source);
-            if (ReferenceEquals(document, target.Document)) source = _text.Format("Lyrics.Selection.Current", source);
+            if (ReferenceEquals(document, target.Document) || (choice.Source == LyricsResolutionSource.LocalFile
+                && document.SourceFile == target.Document?.SourceFile))
+                source = _text.Format("Lyrics.Selection.Current", source);
             var duration = document.DurationSeconds is > 0 ? TimeParser.FormatTimestamp(document.DurationSeconds.Value) : "—";
             var stats = _text.Format("Debug.Counts", document.Lines.Count, document.Lines.Count(LyricWordTiming.IsUsable),
                 document.Lines.Count(line => LyricsTranslationFilter.IsMeaningful(line.Translation)));
@@ -103,26 +174,49 @@ public partial class LyricsSelectionWindow : Window
             var details = string.Join(" · ", new[] { id, duration, stats }.Where(value => !string.IsNullOrWhiteSpace(value)));
             return new ChoiceRow(choice, source, details);
         }).ToArray();
-        ChoicesList.ItemsSource = rows;
-        ChoicesList.SelectedItem = rows.FirstOrDefault(row => row.Choice.Document.SourceFile == previous) ?? rows.FirstOrDefault();
+        // Ignore the temporary empty selection when replacing the rows. If the selected
+        // document survives a background search, preserve any text selection or scroll.
+        _updatingChoices = true;
+        try
+        {
+            ChoicesList.ItemsSource = rows;
+            ChoicesList.SelectedItem = rows.FirstOrDefault(row => row.Choice.Document.SourceFile == previous) ?? rows.FirstOrDefault();
+        }
+        finally { _updatingChoices = false; }
+        ObserveTrack(_runtime.GetFrameSnapshot());
+        if (_trackChanged) return;
+        SearchStatusText.Text = _failedSources > 0
+            ? _text.Format("Lyrics.Selection.PartialResults", rows.Length, _failedSources)
+            : rows.Length == 0 ? _text.Text("Lyrics.Selection.NoResults")
+            : _text.Format("Lyrics.Selection.Results", rows.Length);
     }
 
     private void ChoicesList_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        var snapshot = _runtime.GetFrameSnapshot();
-        ObserveTrack(snapshot);
-        if (_trackChanged || ChoicesList.SelectedItem is not ChoiceRow row || snapshot.Player is not { } player)
+        if (!_updatingChoices) ObserveTrack(_runtime.GetFrameSnapshot());
+    }
+
+    private void UpdatePreview(RuntimeSnapshot snapshot)
+    {
+        if (ChoicesList.SelectedItem is not ChoiceRow row || snapshot.Player is not { } player)
         {
+            if (_previewDocument is null) return;
+            _previewDocument = null;
             PreviewTextBox.Clear();
+            PreviewTitleText.Text = _text.Text("Lyrics.Selection.Preview");
             return;
         }
 
         var document = row.Choice.Document;
         var position = _previewSynchronizer.Resolve(document, player, _runtime.LyricsOffsetSeconds, _runtime.ApplyNativeLyricOffset);
+        if (ReferenceEquals(_previewDocument, document) && (_previewLine == position.CurrentIndex
+            || PreviewTextBox.SelectionLength > 0 || PreviewTextBox.VerticalOffset > 0)) return;
+        _previewDocument = document;
+        _previewLine = position.CurrentIndex;
         PreviewTitleText.Text = _text.Format("Lyrics.Selection.PreviewAt", TimeParser.FormatTimestamp(player.Position));
         var index = Math.Max(0, (position.CurrentIndex ?? 0) - 1);
         PreviewTextBox.Text = string.Join(Environment.NewLine + Environment.NewLine, document.Lines.Skip(index).Take(4)
-            .Select(line => TimeParser.FormatTimestamp(line.Begin) + "  " + line.Text
+            .Select(line => (ReferenceEquals(line, position.CurrentLine) ? "▶ " : "") + TimeParser.FormatTimestamp(line.Begin) + "  " + line.Text
                 + (line.Translation is { Length: > 0 } translation ? Environment.NewLine + translation : string.Empty)));
         PreviewTextBox.ScrollToHome();
     }

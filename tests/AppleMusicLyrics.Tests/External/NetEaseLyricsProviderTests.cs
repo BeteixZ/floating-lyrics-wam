@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using AppleMusicLyrics.Core.Abstractions;
 using AppleMusicLyrics.Core.Models;
 using AppleMusicLyrics.Infrastructure.Windows.External;
 using Xunit;
@@ -13,6 +14,24 @@ public sealed class NetEaseLyricsProviderTests
 {
     private static readonly PlayerState Player = new("Example Song", "Example Artist", "Example Album", 1, 200, true);
     private static readonly string MatchingSearch = Search(Song(123));
+
+    [Fact]
+    public async Task ChinaNamesAreUsedForBothNetEaseSearchAndCandidateScoring()
+    {
+        var player = new PlayerState("會呼吸的痛", "Fish Leong", "崇拜", 61, 272.973, true);
+        var handler = new RoutedHandler(Search(Song(1, 320000, "会呼吸的痛", "梁静茹"),
+            Song(254132, 272973, "会呼吸的痛", "梁静茹")), _ => Lyrics(lrc: "[00:01.00]Synthetic line"));
+        using var provider = new NetEaseLyricsProvider(messageHandler: handler);
+        var request = new ExternalLyricsRequest(player, false,
+            _ => Task.FromResult<CatalogSongNames?>(new("会呼吸的痛", "梁静茹")));
+
+        var document = await provider.FetchForTrackAsync(request, CancellationToken.None);
+
+        Assert.Equal("NETEASE_254132", document?.LyricsId);
+        Assert.Equal(2, handler.SearchRequests.Count);
+        Assert.All(handler.SearchRequests, r => Assert.Contains("s=会呼吸的痛 梁静茹&", Uri.UnescapeDataString(r.Uri.Query)));
+        Assert.Same(document, await provider.FetchAsync(player));
+    }
 
     [Fact]
     public async Task FetchAsync_GetsAlbumVersionTranslationWhenAppleOmitsTheSuffix()

@@ -492,9 +492,10 @@
                   <CheckBox Style="{StaticResource ToggleStyle}" Content="{loc:Loc Settings.Toggle.Romanization}" ToolTip="{loc:Loc Settings.ToolTip.Romanization}" IsChecked="{Binding Settings.ShowRomanization, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}" />
                 </StackPanel>
               </Border>
-              <Border Style="{StaticResource CardStyle}">
+              <Border x:Name="CalibrationCard" Style="{StaticResource CardStyle}">
                 <StackPanel>
-                  <TextBlock Style="{StaticResource SectionTitleStyle}" Text="{loc:Loc Settings.Section.Timing}" />
+                  <TextBlock Style="{StaticResource SectionTitleStyle}" Text="{loc:Loc Settings.Section.Timing}" Margin="2,0,0,5" />
+                  <TextBlock Text="{loc:Loc Settings.Timing.Hint}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="2,0,0,8" />
                   <Grid Style="{StaticResource SliderHeaderGridStyle}">
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="*" />
@@ -505,9 +506,10 @@
                   </Grid>
                   <!-- The clock no longer adds a guessed forward push of its own, so the useful range
                    for this hand-tuned value sits about half a second higher than it used to. -->
-                  <Slider x:Name="LyricsOffsetSlider" Style="{StaticResource ModernSliderStyle}" Minimum="-0.20" Maximum="1.60" TickFrequency="0.02" Value="0.9" ValueChanged="SliderValueChanged" />
-                  <CheckBox Style="{StaticResource ToggleStyle}" Content="{loc:Loc Settings.Toggle.NativeOffset}" ToolTip="{loc:Loc Settings.ToolTip.NativeOffset}" IsChecked="{Binding Settings.ApplyNativeLyricOffset, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}" />
-                  <CheckBox x:Name="PerSongOffsetCheckBox" Style="{StaticResource ToggleStyle}" Content="{loc:Loc Settings.Toggle.PerSongOffset}" ToolTip="{loc:Loc Settings.ToolTip.PerSongOffset}" IsChecked="{Binding Settings.PerSongOffsetEnabled, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}" />
+                  <Slider x:Name="LyricsOffsetSlider" Style="{StaticResource ModernSliderStyle}" Minimum="-0.20" Maximum="1.60" SmallChange="0.01" LargeChange="0.05" TickFrequency="0.02" Value="0.9" ValueChanged="SliderValueChanged" AutomationProperties.Name="{loc:Loc Settings.Field.LyricsOffset}" />
+                  <CheckBox Style="{StaticResource ToggleStyle}" Content="{loc:Loc Settings.Toggle.NativeOffset}" ToolTip="{loc:Loc Settings.ToolTip.NativeOffset}" IsChecked="{Binding Settings.ApplyNativeLyricOffset, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}" Click="TimingToggle_OnClick" />
+                  <CheckBox x:Name="PerSongOffsetCheckBox" Style="{StaticResource ToggleStyle}" Content="{loc:Loc Settings.Toggle.PerSongOffset}" ToolTip="{loc:Loc Settings.ToolTip.PerSongOffset}" IsChecked="{Binding Settings.PerSongOffsetEnabled, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}" Click="TimingToggle_OnClick" />
+                  <TextBlock x:Name="TrackChangedHint" Visibility="Collapsed" Text="{loc:Loc Settings.Timing.Changed}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                   <StackPanel x:Name="SongOffsetPanel" Visibility="Collapsed" IsEnabled="{Binding IsChecked, ElementName=PerSongOffsetCheckBox, Mode=OneWay}">
                     <Grid Style="{StaticResource SliderHeaderGridStyle}">
                       <Grid.ColumnDefinitions>
@@ -517,10 +519,28 @@
                       <TextBlock Style="{StaticResource FieldLabelStyle}" Text="{loc:Loc Settings.Field.SongOffset}" />
                       <TextBlock x:Name="SongOffsetValueText" Grid.Column="1" Style="{StaticResource ValueLabelStyle}" />
                     </Grid>
-                    <TextBlock x:Name="SongOffsetTitleText" TextTrimming="CharacterEllipsis" />
-                    <Slider x:Name="SongOffsetSlider" Style="{StaticResource ModernSliderStyle}" Minimum="-0.20" Maximum="1.60" TickFrequency="0.02" Value="0.78" ValueChanged="SliderValueChanged"
+                    <TextBlock x:Name="SongOffsetTitleText" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <Slider x:Name="SongOffsetSlider" Style="{StaticResource ModernSliderStyle}" Minimum="-2" Maximum="3" SmallChange="0.01" LargeChange="0.05" TickFrequency="0.01" Value="0.9" ValueChanged="SliderValueChanged"
                             AutomationProperties.Name="{loc:Loc Settings.Field.SongOffset}" />
+                    <WrapPanel Margin="0,5,0,0">
+                      <Button x:Name="DelaySongButton" Content="{loc:Loc Settings.Timing.Delay}" Style="{StaticResource GhostButtonStyle}" Padding="10,6" Click="AdjustSong_OnClick" />
+                      <Button x:Name="AdvanceSongButton" Content="{loc:Loc Settings.Timing.Advance}" Style="{StaticResource GhostButtonStyle}" Padding="10,6" Margin="8,0" Click="AdjustSong_OnClick" />
+                      <Button x:Name="ResetSongOffsetButton" Content="{loc:Loc Settings.Timing.Follow}" Style="{StaticResource GhostButtonStyle}" Padding="10,6" Click="ResetSongOffset_OnClick" />
+                    </WrapPanel>
                   </StackPanel>
+                  <Grid Margin="0,18,0,0">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource FieldLabelStyle}" Text="{loc:Loc Settings.Timing.Device}" />
+                    <TextBlock x:Name="DeviceOffsetValueText" Grid.Column="1" Style="{StaticResource ValueLabelStyle}" />
+                  </Grid>
+                  <TextBlock x:Name="DeviceNameText" TextTrimming="CharacterEllipsis" FontSize="12" Margin="0,3,0,2" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                  <DockPanel>
+                    <Button x:Name="ResetDeviceButton" DockPanel.Dock="Right" Content="{loc:Loc Settings.Timing.Reset}" Style="{StaticResource GhostButtonStyle}" Padding="10,6" Margin="14,0,0,0" Click="ResetDevice_OnClick" />
+                    <Slider x:Name="DeviceOffsetSlider" Style="{StaticResource ModernSliderStyle}" Minimum="-2" Maximum="2" SmallChange="0.01" LargeChange="0.05" TickFrequency="0.01" IsSnapToTickEnabled="True" ValueChanged="SliderValueChanged" AutomationProperties.Name="{loc:Loc Settings.Timing.Device}" />
+                  </DockPanel>
                 </StackPanel>
               </Border>
             </StackPanel>
@@ -611,8 +631,9 @@
               <Border Style="{StaticResource CardStyle}">
                 <StackPanel>
                   <TextBlock Style="{StaticResource SectionTitleStyle}" Text="{loc:Loc Settings.Section.Online}" />
-                  <CheckBox Style="{StaticResource ToggleStyle}" Content="{loc:Loc Settings.Toggle.Catalog}" ToolTip="{loc:Loc Settings.ToolTip.Restart}" IsChecked="{Binding Settings.CatalogLookupEnabled, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}" />
-                  <CheckBox Style="{StaticResource ToggleStyle}" Content="{loc:Loc Settings.Toggle.Online}" ToolTip="{loc:Loc Settings.ToolTip.Restart}" IsChecked="{Binding Settings.ExternalLyricsEnabled, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}" />
+                  <CheckBox x:Name="CatalogCheckBox" Style="{StaticResource ToggleStyle}" Content="{loc:Loc Settings.Toggle.Catalog}" IsChecked="{Binding Settings.CatalogLookupEnabled, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}" />
+                  <CheckBox x:Name="OnlineCheckBox" Style="{StaticResource ToggleStyle}" Content="{loc:Loc Settings.Toggle.Online}" IsChecked="{Binding Settings.ExternalLyricsEnabled, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}" />
+                  <TextBlock x:Name="NetworkHint" Text="{loc:Loc Settings.Online.Hint}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
               </Border>
               <Border Style="{StaticResource CardStyle}">

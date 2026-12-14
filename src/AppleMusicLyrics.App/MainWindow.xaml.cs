@@ -126,7 +126,7 @@ public partial class MainWindow : Window
         _settings = composition.Settings;
         if (_settingsStore.LoadFailed)
         {
-            ErrorLog.Report("Settings", "Could not read settings; using defaults and leaving the file unchanged",
+            ErrorLog.Report("Settings", "Could not load all settings. Staying offline and leaving the file unchanged.",
                 _settingsStore.LoadError);
         }
         _externalLyricsCache = composition.ExternalLyricsCache;
@@ -160,7 +160,9 @@ public partial class MainWindow : Window
             OpenSettingsWindow,
             Close,
             () => OpenUpdateWindow(checkNow: false),
-            OpenLogFolder);
+            OpenLogFolder,
+            openHotkeys: () => _hotkeys?.ShowSettings(),
+            openCalibration: () => OpenSettingsWindow(calibrate: true));
         _updates = new UpdateCoordinator(_settings, PersistCurrentSettings, Dispatcher);
         _updates.AvailabilityChanged += () => _trayIconController.SetAvailableUpdate(_updates.Available?.Version.ToString());
         _updates.NewReleaseFound += release => _trayIconController.ShowNotification(
@@ -256,7 +258,12 @@ public partial class MainWindow : Window
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         ReportUnreadableSettings();
-        StartUpdates();
+        if (!App.IsSmokeTest && _audioOutput is null)
+        {
+            _audioOutput = new AudioOutputMonitor(Dispatcher, OnAudioOutputChanged);
+            _audioOutput.Start();
+        }
+        if (!App.IsSmokeTest) StartUpdates();
         ApplyAdaptiveFontSizes();
         ApplyClickThrough();
         QueueDiagnosticsLayoutRefresh();
@@ -302,6 +309,9 @@ public partial class MainWindow : Window
         if (PresentationSource.FromVisual(this) is HwndSource source)
         {
             source.AddHook(WndProcHook);
+            if (!App.IsSmokeTest)
+                _hotkeys = new HotkeyController(source, HandleHotkey, message =>
+                    _trayIconController.ShowNotification(LocalizationManager.Instance.Text("Hotkeys.Title"), message));
         }
 
         ApplyRestoredPlacement();
@@ -461,6 +471,7 @@ public partial class MainWindow : Window
         _hasRuntimeSnapshot = true;
         _canManageLyrics = snapshot.CanManageLyrics;
         _lyricsSelectionWindow?.ObserveTrack(snapshot);
+        _settingsWindow?.ObserveTrack(snapshot.TrackGeneration);
         ApplySnapshot(snapshot);
         UpdateOverlayVisibility(snapshot);
         UpdateDiagnosticsWindow(snapshot);
@@ -649,7 +660,7 @@ public partial class MainWindow : Window
         // The frame computed here reaches the screen a couple of compositor frames later; lead the
         // highlight by that much so it lines up with what is heard.
         var position = LyricsTiming.GetPosition(snapshot.Document, snapshot.Player,
-            _runtimeService.LyricsOffsetSeconds + WordHighlightLeadSeconds, _settings.ApplyNativeLyricOffset);
+            _runtimeService.LyricsOffsetSeconds + WordHighlightLeadSeconds, _runtimeService.ApplyNativeLyricOffset);
         if (ReferenceEquals(_currentLyric.Line, line)) _currentLyric.UpdateHighlight(position);
         if (snapshot.ActiveLyric.DuetLine is { } duet && ReferenceEquals(_duetLyric.Line, duet))
             _duetLyric.UpdateHighlight(position);
@@ -1407,7 +1418,7 @@ public partial class MainWindow : Window
         {
             var future = player with { Position = player.Position + ahead };
             var state = _lookaheadSynchronizer.Resolve(snapshot.Document, future,
-                _runtimeService.LyricsOffsetSeconds + _runtimeService.LineLeadSeconds, _settings.ApplyNativeLyricOffset);
+                _runtimeService.LyricsOffsetSeconds + _runtimeService.LineLeadSeconds, _runtimeService.ApplyNativeLyricOffset);
             if (ReferenceEquals(state.CurrentLine, lastCurrent) && ReferenceEquals(state.DuetLine, lastDuet))
             {
                 continue;
@@ -1489,6 +1500,8 @@ public partial class MainWindow : Window
             UpdateRenderingSubscription();
         });
         Step("Stop polling", _runtimePollingController.Dispose);
+        Step("Stop audio device monitoring", () => _audioOutput?.Dispose());
+        Step("Release hotkeys", () => _hotkeys?.Dispose());
         Step("Stop mouse tracking", StopMouseTracker);
         Step("Save settings", PersistCurrentSettings);
         Step("Close update window", () => _updateWindow?.Close());
@@ -2112,10 +2125,20 @@ public partial class MainWindow : Window
         _updateWindow.Activate();
     }
 
-    private void OpenSettingsWindow()
+    private void OpenSettingsWindow() => OpenSettingsWindow(calibrate: false);
+
+    private void OpenSettingsWindow(bool calibrate)
     {
+        if (_isClosed) return;
+        if (_settingsWindow is { } existing)
+        {
+            if (calibrate) existing.ShowCalibration();
+            existing.Activate();
+            return;
+        }
         var cacheGeneration = _externalLyricsCache?.Generation;
-        var player = _runtimeService.GetFrameSnapshot().Player;
+        var snapshot = _runtimeService.GetFrameSnapshot();
+        var player = snapshot.Player;
 
         var settingsWindow = new SettingsWindow(
             _settings,
@@ -2124,24 +2147,37 @@ public partial class MainWindow : Window
             openDiagnostics: OpenDiagnosticsWindow,
             updates: _updates,
             showRelease: release => OpenUpdateWindow(checkNow: false, release),
-            songOffset: player is { Title.Length: > 0 }
+            songOffset: snapshot.CanManageLyrics && player is { Title.Length: > 0 }
                 ? new SettingsWindow.SongOffsetEditor(player.Title, _runtimeService.GetSongOffset(player),
-                    value =>
-                    {
-                        if (!_runtimeService.SetSongOffset(player, value))
-                            ReportSettingsSaveFailure("Could not save the song offset; it applies until the app exits", null);
-                    })
+                    value => SaveSongOffset(player, value), () => SaveSongOffset(player, null))
                 : null)
         {
             Owner = IsVisible ? this : null,
+            EditedTrack = snapshot.CanManageLyrics ? snapshot.TrackGeneration : null,
         };
 
-        if (settingsWindow.ShowDialog() != true)
+        _settingsWindow = settingsWindow;
+        settingsWindow.TimingChanged += (global, perSong, song, device) =>
         {
-            return;
+            _runtimeService.Preview = new(settingsWindow.EditedTrack, global, perSong, song);
+            _runtimeService.DeviceOffsetSeconds = device;
+            _runtimeService.ApplyNativeLyricOffset = settingsWindow.Settings.ApplyNativeLyricOffset;
+        };
+        try
+        {
+            settingsWindow.SetAudioDevice(_audioId, _audioName);
+            if (_settingsStore.LoadFailed) settingsWindow.LockOfflineSettings();
+            if (calibrate) settingsWindow.ShowCalibration();
+            if (settingsWindow.ShowDialog() == true && !_isClosed)
+                ApplySettings(settingsWindow.Settings, persist: true, cacheGeneration);
         }
-
-        ApplySettings(settingsWindow.Settings, persist: true, cacheGeneration);
+        finally
+        {
+            _settingsWindow = null;
+            _runtimeService.Preview = null;
+            _runtimeService.DeviceOffsetSeconds = _settings.GetDeviceOffset(_audioId);
+            _runtimeService.ApplyNativeLyricOffset = _settings.ApplyNativeLyricOffset;
+        }
     }
 
     private void SetPureMode(bool enabled, bool persist = true)
@@ -2239,10 +2275,16 @@ public partial class MainWindow : Window
         var requestedPureMode = sourceSettings.PureMode;
 
         CopySettings(sourceSettings, _settings);
+        if (_settingsStore.LoadFailed)
+        {
+            _settings.CatalogLookupEnabled = _settings.ExternalLyricsEnabled = _settings.CheckForUpdates = false;
+        }
         _updates.ApplySchedule();
         _externalLyricsCache?.Configure(_settings.PersistExternalLyricsCache, _settings.ExternalLyricsCacheMaxMegabytes);
+        _runtimeService.ConfigureOnlineSources(_settings.CatalogLookupEnabled, _settings.ExternalLyricsEnabled,
+            _settings.PersistExternalLyricsCache);
         // Applying unrelated edits after Clear must not repopulate the current song.
-        if (!cacheWasEnabled && _settings.PersistExternalLyricsCache)
+        if (!cacheWasEnabled && _settings.PersistExternalLyricsCache && _settings.ExternalLyricsEnabled)
         {
             CacheCurrentExternalLyrics(expectedCacheGeneration);
         }
@@ -2254,6 +2296,7 @@ public partial class MainWindow : Window
         _playerProvider.AllowNonAppleMediaSessions = _settings.AllowNonAppleMediaSessions;
         _runtimeService.PerSongOffsetEnabled = _settings.PerSongOffsetEnabled;
         _runtimeService.GlobalLyricsOffsetSeconds = _settings.LyricsOffsetSeconds;
+        _runtimeService.DeviceOffsetSeconds = _settings.GetDeviceOffset(_audioId);
 
         _runtimeService.ApplyNativeLyricOffset = _settings.ApplyNativeLyricOffset;
         _runtimeService.AllowLowConfidenceLyrics = _settings.AllowLowConfidenceLyrics;
@@ -2295,6 +2338,7 @@ public partial class MainWindow : Window
 
     private void PersistCurrentSettings()
     {
+        if (App.IsSmokeTest) return;
         CaptureCurrentPlacement();
         if (WindowState == WindowState.Normal)
         {
@@ -2339,7 +2383,7 @@ public partial class MainWindow : Window
 
     private bool _reportedSettingsSaveFailure;
 
-    // The app runs offline on defaults until the settings file can be read at a later start.
+    // An unreadable or damaged file keeps the app offline until the next start.
     private void ReportUnreadableSettings()
     {
         if (!_settingsStore.LoadFailed) return;
@@ -2789,6 +2833,7 @@ public partial class MainWindow : Window
         var copy = source.Clone();
         target.PlayerPollInterval = copy.PlayerPollInterval;
         target.LyricsOffsetSeconds = copy.LyricsOffsetSeconds;
+        target.AudioDeviceOffsets = copy.AudioDeviceOffsets;
         target.ApplyNativeLyricOffset = copy.ApplyNativeLyricOffset;
         target.PerSongOffsetEnabled = copy.PerSongOffsetEnabled;
         target.AllowNonAppleMediaSessions = copy.AllowNonAppleMediaSessions;

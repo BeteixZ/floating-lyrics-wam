@@ -7,8 +7,8 @@ Building a production-quality Windows lyrics app that matches LyricsX in visual 
 ## High Priority
 
 ### Visual Polish
-- [ ] Implement smooth lyric transition animations
-- [ ] Add glow/shadow effects for current line emphasis
+- [x] Implement smooth lyric transition animations
+- [x] Add glow/shadow effects for current line emphasis
 - [ ] Improve visual hierarchy between current and context lines
 - [ ] Design taskbar-friendly compact mode
 - [ ] Add fade-in/fade-out animations for show/hide
@@ -17,7 +17,8 @@ Building a production-quality Windows lyrics app that matches LyricsX in visual 
 - [ ] Refine playback clock drift compensation
 - [ ] Improve lyric-to-song matching accuracy
 - [ ] Handle playback state changes more gracefully (pause/seek/skip)
-- [ ] Add per-song sync offset persistence
+- [x] Persist advance per recording with a reset to the global default
+- [x] Preview timing and remember corrections for Windows playback devices
 - [ ] Reduce visual lag during lyric transitions
 
 ### Adaptive Layout
@@ -30,7 +31,8 @@ Building a production-quality Windows lyrics app that matches LyricsX in visual 
 ## Medium Priority
 
 ### User Experience
-- [ ] Add keyboard shortcuts for common actions
+- [x] Add configurable global shortcuts for common actions
+- [x] Import, preview and remember local LRC and TTML lyrics
 - [ ] Implement drag-to-adjust sync offset
 - [ ] Add "jump to current lyric" when seeking
 - [ ] Show loading state when scanning cache
@@ -70,7 +72,7 @@ Building a production-quality Windows lyrics app that matches LyricsX in visual 
 
 ### Packaging & Distribution
 - [ ] Create installer (MSI/MSIX)
-- [ ] Add auto-update mechanism
+- [x] Add auto-update mechanism
 - [ ] Implement crash reporting
 - [ ] Add telemetry (opt-in)
 - [ ] Create portable version
@@ -102,8 +104,8 @@ Building a production-quality Windows lyrics app that matches LyricsX in visual 
 
 ### Potential Features
 - [ ] Plugin system for custom lyric providers
-- [ ] Lyrics translation support
-- [ ] Karaoke mode with word-level highlighting
+- [x] Display synchronized translations supplied by lyric sources
+- [x] Karaoke mode with word-level highlighting
 - [ ] Lyrics export functionality
 - [ ] Social features (share lyrics, etc.)
 

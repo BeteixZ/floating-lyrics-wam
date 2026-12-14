@@ -53,7 +53,13 @@ public sealed class LrcLibLyricsProvider : IExternalLyricsProvider, IDisposable
 
     public string Name => "LRCLIB";
 
-    public async Task<LyricsDocument?> FetchAsync(PlayerState player, CancellationToken cancellationToken = default)
+    public Task<LyricsDocument?> FetchAsync(PlayerState player, CancellationToken cancellationToken = default) =>
+        FetchAsync(player, refresh: false, cancellationToken);
+
+    public Task<LyricsDocument?> FetchFreshAsync(PlayerState player, CancellationToken cancellationToken = default) =>
+        FetchAsync(player, refresh: true, cancellationToken);
+
+    private async Task<LyricsDocument?> FetchAsync(PlayerState player, bool refresh, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(player.Title) || string.IsNullOrWhiteSpace(player.Artist))
@@ -64,7 +70,7 @@ public sealed class LrcLibLyricsProvider : IExternalLyricsProvider, IDisposable
         var key = BuildCacheKey(player);
         lock (_cacheLock)
         {
-            if (_cache.TryGetValue(key, out var cached)
+            if (!refresh && _cache.TryGetValue(key, out var cached)
                 && (cached.Document is not null
                     || DateTimeOffset.UtcNow - cached.CachedAt <= PersistentMissLifetime))
             {
@@ -83,7 +89,7 @@ public sealed class LrcLibLyricsProvider : IExternalLyricsProvider, IDisposable
                 ?? exact;
         }
 
-        // A completed lookup with no synchronized lyrics is definitive and may be cached. Network
+        // A completed lookup with no lyrics is definitive and may be cached. Network
         // failures throw before this point and are retried by LyricsRuntimeService instead.
         cancellationToken.ThrowIfCancellationRequested();
         RememberCompletedLookup(key, document);
@@ -94,7 +100,13 @@ public sealed class LrcLibLyricsProvider : IExternalLyricsProvider, IDisposable
     {
         lock (_cacheLock)
         {
-            if (!_cache.ContainsKey(key))
+            // A manual search may miss a track that was previously available. Report that miss
+            // to the caller, but keep the last usable lyrics for ordinary playback.
+            if (_cache.TryGetValue(key, out var previous))
+            {
+                if (document is null && previous.Document is not null) return;
+            }
+            else
             {
                 while (_cache.Count >= MaxCacheEntries && _cacheInsertionOrder.TryDequeue(out var oldest))
                 {

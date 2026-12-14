@@ -95,10 +95,30 @@ public sealed partial class LyricsRuntimeService : IAsyncDisposable
 
     public double GlobalLyricsOffsetSeconds { get; set; }
 
-    public double LyricsOffsetSeconds => EffectiveOffset(Volatile.Read(ref _frameBasis).SongOffsetSeconds);
+    public double DeviceOffsetSeconds { get; set; }
 
-    private double EffectiveOffset(double songOffset) =>
-        PerSongOffsetEnabled && double.IsFinite(songOffset) ? songOffset : GlobalLyricsOffsetSeconds;
+    // While editing, preview the pinned recording only. A later song keeps its own calibration.
+    public sealed record TimingPreview(int? TrackGeneration, double Global, bool PerSong, double? Song);
+    private volatile TimingPreview? _preview;
+    public TimingPreview? Preview { get => _preview; set => _preview = value; }
+
+    public double LyricsOffsetSeconds
+    {
+        get
+        {
+            var basis = Volatile.Read(ref _frameBasis);
+            return EffectiveOffset(basis.SongOffsetSeconds, basis.Snapshot.TrackGeneration);
+        }
+    }
+
+    private double EffectiveOffset(double songOffset, int trackGeneration)
+    {
+        var preview = Preview;
+        var global = preview?.Global ?? GlobalLyricsOffsetSeconds;
+        var perSong = preview?.PerSong ?? PerSongOffsetEnabled;
+        if (preview?.TrackGeneration == trackGeneration) songOffset = preview.Song ?? double.NaN;
+        return (perSong && double.IsFinite(songOffset) ? songOffset : global) + DeviceOffsetSeconds;
+    }
 
     /// <summary>
     /// Whether to honour the <c>lyricOffset</c> Apple ships inside a TTML document.
@@ -179,6 +199,7 @@ public sealed partial class LyricsRuntimeService : IAsyncDisposable
         }
 
         var sessionChanged = UpdateClock(rawPlayer);
+        ApplyOnlineChanges(sessionChanged);
         var document = await ResolveCurrentDocumentAsync(rawPlayer, sessionChanged, cancellationToken).ConfigureAwait(false);
 
         // Reusing this track's completed external result must not depend on a diagnostic status
@@ -215,7 +236,7 @@ public sealed partial class LyricsRuntimeService : IAsyncDisposable
             Position = estimatedPosition,
         };
 
-        var activeLyric = _synchronizer.Resolve(document, estimatedPlayer, EffectiveOffset(_songOffsetSeconds) + LineLeadSeconds,
+        var activeLyric = _synchronizer.Resolve(document, estimatedPlayer, EffectiveOffset(_songOffsetSeconds, _trackGeneration) + LineLeadSeconds,
             ApplyNativeLyricOffset);
         return PublishFrameBasis(new RuntimeSnapshot(
             document,
@@ -265,7 +286,7 @@ public sealed partial class LyricsRuntimeService : IAsyncDisposable
             ActiveLyric = _synchronizer.Resolve(
                 snapshot.Document,
                 estimatedPlayer,
-                EffectiveOffset(basis.SongOffsetSeconds) + LineLeadSeconds,
+                EffectiveOffset(basis.SongOffsetSeconds, snapshot.TrackGeneration) + LineLeadSeconds,
                 ApplyNativeLyricOffset),
             EstimatedPositionSeconds = estimatedPosition,
         };
@@ -305,7 +326,8 @@ public sealed partial class LyricsRuntimeService : IAsyncDisposable
             _playbackClock.Reset(seeking: true);
         }
 
-        if ((Interlocked.Exchange(ref _reloadSongOffset, 0) != 0) || sessionChanged)
+        if ((Interlocked.Exchange(ref _reloadSongOffset, 0) != 0) || sessionChanged
+            || (player.Duration > 0 && (_resolutionDuration <= 0 || Math.Abs(player.Duration - _resolutionDuration) > 1.0)))
         {
             _songOffsetSeconds = GetSongOffset(player) ?? double.NaN;
         }
@@ -316,15 +338,15 @@ public sealed partial class LyricsRuntimeService : IAsyncDisposable
         return sessionChanged;
     }
 
-    public double? GetSongOffset(PlayerState player) => SongOffsets?.TryGetOffset(player.Artist, player.Title);
+    public double? GetSongOffset(PlayerState player) => SongOffsets?.TryGetOffset(player);
 
     /// <summary>
     /// Persist a calibration for the song identified when the editor was opened. False when it
     /// could not be saved; it still applies until the app exits.
     /// </summary>
-    public bool SetSongOffset(PlayerState player, double offsetSeconds)
+    public bool SetSongOffset(PlayerState player, double? offsetSeconds)
     {
-        var saved = SongOffsets?.RememberOffset(player.Artist, player.Title, offsetSeconds) ?? true;
+        var saved = SongOffsets?.RememberOffset(player, offsetSeconds) ?? true;
         Interlocked.Exchange(ref _reloadSongOffset, 1);
         return saved;
     }
@@ -655,7 +677,7 @@ public sealed partial class LyricsRuntimeService : IAsyncDisposable
             return LowConfidenceSelection(
                 candidates,
                 plausible[0],
-                catalogFailureSummary ?? (_catalogResolver is null
+                catalogFailureSummary ?? (!CatalogEnabled
                     ? "The closest duration candidate has no catalog verification."
                     : _catalogLookupComplete
                         ? "Catalog verification found no ids; the closest duration candidate remains unverified."
@@ -682,7 +704,7 @@ public sealed partial class LyricsRuntimeService : IAsyncDisposable
     /// </summary>
     private void ReopenCatalogLookupForNewLocalFiles(IEnumerable<LyricsMatch> plausible)
     {
-        if (_catalogResolver is null || !_catalogLookupComplete || _catalogFetch is not null) return;
+        if (!CatalogEnabled || !_catalogLookupComplete || _catalogFetch is not null) return;
         var reopen = false;
         foreach (var candidate in plausible)
         {
@@ -713,7 +735,7 @@ public sealed partial class LyricsRuntimeService : IAsyncDisposable
     /// </summary>
     private bool IsWrittenForThisTrack(IReadOnlyList<LyricsMatch> plausible) =>
         _catalogLyricsIds.Count == 0
-        && (_catalogResolver is null || _catalogLookupComplete)
+        && (!CatalogEnabled || _catalogLookupComplete)
         && plausible.Count == 1
         && plausible[0].DurationDelta <= WrittenForTrackDurationDeltaSeconds
         && plausible[0].Document.UpdatedAt >= _sessionChangedAt - WrittenBeforeTrackTolerance;
@@ -723,7 +745,7 @@ public sealed partial class LyricsRuntimeService : IAsyncDisposable
         IReadOnlyList<LyricsMatch> candidates,
         CancellationToken cancellationToken)
     {
-        if (_catalogResolver is null || _catalogLookupComplete)
+        if (!CatalogEnabled || _catalogLookupComplete)
         {
             return null;
         }
@@ -828,16 +850,21 @@ public sealed partial class LyricsRuntimeService : IAsyncDisposable
 
     private async Task<CatalogFetchResult> FetchCatalogAsync(
         PlayerState player,
-        CancellationToken cancellationToken,
+        CancellationToken callerToken,
         bool refresh)
     {
+        using var request = BeginOnlineRequest(catalog: true, callerToken);
+        if (request is null) return new CatalogFetchResult([], false, null);
+        var cancellationToken = request.Token;
         try
         {
             var lyricsIds = await (refresh ? _catalogResolver!.RefreshLyricsIdCandidatesAsync(player, cancellationToken)
                 : _catalogResolver!.ResolveLyricsIdCandidatesAsync(player, cancellationToken)).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             if (_lyricsProvider is IPlayerMatchedLyricsProvider matched)
             {
                 var cachedIds = await matched.GetCachedLyricsIdsAsync(cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
                 // A first-storefront hit may identify a different regional release of this song.
                 // Verify the actual local ids whenever search cannot name a file we possess.
                 if (cachedIds.Count > 0 && !cachedIds.Any(cached => lyricsIds.Any(id => CatalogLyricsId.Matches(cached, id))))
@@ -855,7 +882,12 @@ public sealed partial class LyricsRuntimeService : IAsyncDisposable
                     }
                 }
             }
+            cancellationToken.ThrowIfCancellationRequested();
             return new CatalogFetchResult(lyricsIds, false, null);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && !callerToken.IsCancellationRequested)
+        {
+            return new CatalogFetchResult([], false, null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -1017,7 +1049,7 @@ public sealed partial class LyricsRuntimeService : IAsyncDisposable
         var transientFailures = new List<string>();
         LyricsDocument? plainFallback = null;
         var plainFallbackIndex = -1;
-        foreach (var query in LookupQueries(player))
+        foreach (var query in LookupQueries(player, refresh))
         {
             for (var index = 0; index < ExternalLyricsProviders.Count; index++)
             {
@@ -1029,7 +1061,7 @@ public sealed partial class LyricsRuntimeService : IAsyncDisposable
 
                 try
                 {
-                    var document = await FetchFromProviderAsync(provider, query, refresh, cancellationToken).ConfigureAwait(false);
+                    var document = await FetchFromProviderAsync(provider, query, cancellationToken).ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
                     diagnostics.Enqueue(new ProviderDiagnosticUpdate(index, DescribeDocument(diagnostic, document)));
                     if (document is not null && document.Lines.Count > 0)
@@ -1071,15 +1103,18 @@ public sealed partial class LyricsRuntimeService : IAsyncDisposable
     /// attach word timing or translations only to the original release of the same recording;
     /// title, artist and duration checks still apply to every candidate.
     /// </summary>
-    internal static IEnumerable<PlayerState> LookupQueries(PlayerState player)
+    private IEnumerable<ExternalLyricsRequest> LookupQueries(PlayerState player, bool refresh)
     {
-        yield return player;
+        // Both album queries refer to the same Apple recording. Always use the playing
+        // release, even when looking for lyrics on an earlier edition of that album.
+        Task<CatalogSongNames?> ResolveNames(CancellationToken token) => ResolveChinaNamesAsync(player, token);
+        yield return new(player, refresh, ResolveNames);
         if (AlbumEditions.GetOriginalAlbum(player.Album) is { } original)
-            yield return player with { Album = original };
+            yield return new(player with { Album = original }, refresh, ResolveNames);
     }
 
-    private static string? DescribeQuery(PlayerState player, PlayerState query) =>
-        ReferenceEquals(player, query) ? null : $"Searched the original album \"{query.Album}\".";
+    private static string? DescribeQuery(PlayerState player, ExternalLyricsRequest query) =>
+        ReferenceEquals(player, query.Player) ? null : $"Searched the original album \"{query.Player.Album}\".";
 
     private void CancelExternalFetch(bool preserveDocument = false)
     {
@@ -1295,7 +1330,7 @@ public sealed partial class LyricsRuntimeService : IAsyncDisposable
         var failed = false;
         var pool = initialPool.ToList();
         var bestNative = scope.NativeAnchor && nativeAnchor is not null ? SelectNative(nativeAnchor, pool, scope, null) : null;
-        foreach (var query in LookupQueries(player))
+        foreach (var query in LookupQueries(player, refresh))
         {
             for (var index = 0; index < ExternalLyricsProviders.Count; index++)
             {
@@ -1307,7 +1342,7 @@ public sealed partial class LyricsRuntimeService : IAsyncDisposable
                 try
                 {
                     // WaitAsync also scopes providers which fail to honor cancellation themselves.
-                    var fetch = FetchFromProviderAsync(provider, query, refresh, cancellationToken);
+                    var fetch = FetchFromProviderAsync(provider, query, cancellationToken);
                     ObserveFault(fetch);
                     var document = await fetch.WaitAsync(cancellationToken).ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
@@ -1982,6 +2017,7 @@ public sealed partial class LyricsRuntimeService : IAsyncDisposable
         _catalogFetchCancellation?.Cancel();
         _externalFetchCancellation?.Cancel();
         _enrichmentAttempt?.Cancellation.Cancel();
+        ConfigureOnlineSources(catalogEnabled: false, externalLyricsEnabled: false, cacheEnabled: false);
 
         try
         {

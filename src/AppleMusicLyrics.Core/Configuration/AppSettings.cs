@@ -20,6 +20,9 @@ public sealed class AppSettings
     // to about 1.03 and 0.88; this sits between them, as sessions differ by about 0.15 s.
     public double LyricsOffsetSeconds { get; set; } = 0.9;
 
+    // Only store calibrated endpoints, by hash, in a single INI value.
+    public string AudioDeviceOffsets { get; set; } = string.Empty;
+
     // Honour the lyricOffset Apple ships inside a TTML document, which corrects lyric timings for
     // the particular master being played. Only a minority of documents carry one.
     public bool ApplyNativeLyricOffset { get; set; } = true;
@@ -171,6 +174,7 @@ public sealed class AppSettings
             UiLanguage = UiLanguage,
             PlayerPollInterval = PlayerPollInterval,
             LyricsOffsetSeconds = LyricsOffsetSeconds,
+            AudioDeviceOffsets = AudioDeviceOffsets,
             ApplyNativeLyricOffset = ApplyNativeLyricOffset,
             PerSongOffsetEnabled = PerSongOffsetEnabled,
             AllowNonAppleMediaSessions = AllowNonAppleMediaSessions,

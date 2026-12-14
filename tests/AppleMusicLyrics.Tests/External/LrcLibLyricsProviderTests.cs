@@ -313,6 +313,30 @@ public sealed class LrcLibLyricsProviderTests
     }
 
     [Fact]
+    public async Task FetchFreshAsync_BypassesHitsAndMissesAndKeepsLastGoodResultOnFailure()
+    {
+        var handler = new RoutedHandler();
+        using var provider = new LrcLibLyricsProvider(messageHandler: handler);
+        Assert.Null(await provider.FetchAsync(Player));
+        handler.OnGet = Json("""{"id":1,"syncedLyrics":"[00:01.00]First recording"}""");
+        Assert.Null(await provider.FetchAsync(Player));
+        Assert.Equal(1, handler.GetCount);
+
+        Assert.Equal("LRCLIB_1", (await provider.FetchFreshAsync(Player))?.LyricsId);
+        handler.OnGet = Json("""{"id":2,"syncedLyrics":"[00:01.00]Corrected recording"}""");
+        var updated = await provider.FetchFreshAsync(Player);
+        Assert.Equal("LRCLIB_2", updated?.LyricsId);
+        handler.OnGet = null;
+        Assert.Null(await provider.FetchFreshAsync(Player));
+        Assert.Same(updated, await provider.FetchAsync(Player));
+        handler.OnGet = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        await Assert.ThrowsAsync<HttpRequestException>(() => provider.FetchFreshAsync(Player));
+        Assert.Same(updated, await provider.FetchAsync(Player));
+        Assert.Equal(5, handler.GetCount);
+        Assert.Equal(2, handler.SearchCount);
+    }
+
+    [Fact]
     public async Task FetchAsync_PersistentCacheSurvivesProviderRestart()
     {
         var root = Path.Combine(Path.GetTempPath(), "AppleMusicLyrics.Tests", Guid.NewGuid().ToString("N"));

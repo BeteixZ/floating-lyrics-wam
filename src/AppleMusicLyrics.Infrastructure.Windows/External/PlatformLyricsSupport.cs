@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using AppleMusicLyrics.Core.Abstractions;
 using AppleMusicLyrics.Core.Matching;
 using AppleMusicLyrics.Core.Models;
 
@@ -8,7 +9,7 @@ internal static class PlatformLyricsSupport
 {
     // Recording variants have different timelines, even when most of the title agrees.
     private static readonly Regex VariantPattern = new(
-        @"(?<![a-z])(live|remix|instrumental|karaoke|acoustic|demo|intro|extended|version|sped\s*up|slowed)(?![a-z])|现场|伴奏|混音",
+        @"(?<![a-z])(live|remix|instrumental|karaoke|acoustic|demo|intro|extended|version|sped\s*up|slowed)(?![a-z])|现场|現場|伴奏|混音",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private const string FeaturingPrefix = @"(?:feat(?:uring)?\.?|ft\.?)";
     private static readonly Regex BracketedFeaturing = new(
@@ -23,6 +24,17 @@ internal static class PlatformLyricsSupport
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     public static string SearchTerm(PlayerState player) => $"{ParseTitle(player.Title).Title} {player.Artist?.Trim()}";
+
+    public static bool UseLocalizedNames(PlayerState player, CatalogSongNames names)
+    {
+        if (string.IsNullOrWhiteSpace(names.Title) || string.IsNullOrWhiteSpace(names.Artist)
+            || (string.Equals(player.Title, names.Title, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(player.Artist, names.Artist, StringComparison.OrdinalIgnoreCase))) return false;
+        // Localization must not remove a version or guest credit that protects against another recording.
+        var guests = ParseTitle(player.Title).Guests;
+        return SameVariants(player.Title, names.Title)
+            && (guests.Count == 0 || guests.SetEquals(ParseTitle(names.Title).Guests));
+    }
 
     public static int ScoreCandidate(PlayerState player, string? title, string? artist, string? album, double? duration)
     {
@@ -107,10 +119,8 @@ internal static class PlatformLyricsSupport
 
     private static bool SameVariants(string? left, string? right)
     {
-        var leftVariants = VariantPattern.Matches(left ?? string.Empty)
-            .Select(match => MetadataMatching.Normalize(match.Value)).ToHashSet(StringComparer.Ordinal);
-        var rightVariants = VariantPattern.Matches(right ?? string.Empty)
-            .Select(match => MetadataMatching.Normalize(match.Value)).ToHashSet(StringComparer.Ordinal);
-        return leftVariants.SetEquals(rightVariants);
+        static IEnumerable<string> Variants(string? title) => VariantPattern.Matches(title ?? string.Empty)
+            .Select(match => match.Value == "現場" ? "现场" : MetadataMatching.Normalize(match.Value));
+        return Variants(left).ToHashSet(StringComparer.Ordinal).SetEquals(Variants(right));
     }
 }

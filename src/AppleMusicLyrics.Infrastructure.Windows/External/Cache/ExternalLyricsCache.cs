@@ -81,7 +81,10 @@ public sealed class ExternalLyricsCache
         }
     }
 
-    public bool TryGet(string sourceName, PlayerState player, out LyricsDocument? document)
+    public bool TryGet(string sourceName, PlayerState player, out LyricsDocument? document) =>
+        TryGet(sourceName, player, out document, markUsed: true);
+
+    internal bool TryGet(string sourceName, PlayerState player, out LyricsDocument? document, bool markUsed)
     {
         document = null;
         lock (_gate)
@@ -109,6 +112,7 @@ public sealed class ExternalLyricsCache
                 return false;
             }
 
+            if (!markUsed) return true;
             // File timestamps give all sources one least-recently-used order across restarts.
             try { File.SetLastWriteTimeUtc(path, DateTime.UtcNow); }
             catch (Exception error) when (IsCacheFailure(error)) { }

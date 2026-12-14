@@ -19,7 +19,7 @@ namespace AppleMusicLyrics.App;
 
 public partial class SettingsWindow : Window
 {
-    public sealed record SongOffsetEditor(string Title, double? SavedValue, Action<double> Save);
+    public sealed record SongOffsetEditor(string Title, double? SavedValue, Action<double> Save, Action? Reset = null);
 
     private readonly Action<AppSettings>? _applyPreview;
     private readonly Action? _openDiagnostics;
@@ -39,8 +39,8 @@ public partial class SettingsWindow : Window
     private bool _closed;
     private bool _saveAccepted;
     private bool _cacheClearing;
-    private bool _hasSavedSongOffset;
-    private double _songOffsetBaseline;
+    private double? _songOverride;
+    private double? _savedSongOverride;
     private double _globalOffsetBaseline;
     private ExternalLyricsCacheUsage _cacheUsage = new(0, 0, true);
     private string? _cacheStatusKey;
@@ -220,6 +220,7 @@ public partial class SettingsWindow : Window
             if (_closed) return;
             RefreshLanguageChoices();
             UpdateSliderLabels();
+            if (!OnlineCheckBox.IsEnabled) NetworkHint.Text = _localization.Text("Settings.Online.Locked");
             RenderCacheUsage();
             RenderUpdateStatus();
         }, System.Windows.Threading.DispatcherPriority.DataBind);
@@ -399,9 +400,8 @@ public partial class SettingsWindow : Window
         {
             SongOffsetPanel.Visibility = Visibility.Visible;
             SongOffsetTitleText.Text = songOffset.Title;
-            _hasSavedSongOffset = songOffset.SavedValue.HasValue;
+            _songOverride = _savedSongOverride = songOffset.SavedValue;
             SongOffsetSlider.Value = songOffset.SavedValue ?? Settings.LyricsOffsetSeconds;
-            _songOffsetBaseline = Math.Round(SongOffsetSlider.Value, 2);
         }
         OverlayOpacitySlider.Value = Settings.OverlayOpacity;
         PureModeDragOpacitySlider.Value = Settings.PureModeDragOpacity;
@@ -451,19 +451,10 @@ public partial class SettingsWindow : Window
 
     private void SaveSongOffset()
     {
-        if (_songOffset is null) return;
-        var value = Math.Round(SongOffsetSlider.Value, 2);
-        if (Settings.PerSongOffsetEnabled && value != _songOffsetBaseline)
-        {
-            _songOffset.Save(value);
-            _hasSavedSongOffset = true;
-            _songOffsetBaseline = value;
-        }
-        else if (!_hasSavedSongOffset && value == _songOffsetBaseline)
-        {
-            SongOffsetSlider.Value = LyricsOffsetSlider.Value;
-            _songOffsetBaseline = Math.Round(SongOffsetSlider.Value, 2);
-        }
+        if (_songOffset is null || !Settings.PerSongOffsetEnabled || _songOverride == _savedSongOverride) return;
+        if (_songOverride.HasValue) _songOffset.Save(_songOverride.Value);
+        else _songOffset.Reset?.Invoke();
+        _savedSongOverride = _songOverride;
     }
 
     private bool TryUpdateSettingsFromEditors(bool showErrors)
@@ -555,6 +546,11 @@ public partial class SettingsWindow : Window
             return;
         }
 
+        if (sender == LyricsOffsetSlider || sender == SongOffsetSlider || sender == DeviceOffsetSlider)
+        {
+            OnTimingSliderChanged(sender);
+            return;
+        }
         if (ReferenceEquals(sender, BackgroundAlphaSlider))
         {
             _backgroundAlphaEdited = true;
@@ -641,6 +637,7 @@ public partial class SettingsWindow : Window
     {
         LyricsOffsetValueText.Text = _localization.Format("Settings.Unit.SignedSeconds", LyricsOffsetSlider.Value);
         SongOffsetValueText.Text = _localization.Format("Settings.Unit.SignedSeconds", SongOffsetSlider.Value);
+        UpdateDeviceLabels();
         OverlayOpacityValueText.Text = _localization.Format("Settings.Unit.Percent", OverlayOpacitySlider.Value);
         PureModeDragOpacityValueText.Text = _localization.Format("Settings.Unit.Percent", PureModeDragOpacitySlider.Value);
         BackgroundAlphaValueText.Text = _localization.Format("Settings.Unit.WholePercent", BackgroundAlphaSlider.Value);

@@ -366,7 +366,7 @@ public sealed class IniSettingsStoreTests : IDisposable
     }
 
     [Fact]
-    public void Load_IgnoresMalformedValuesAndUsesTheLastDuplicate()
+    public void Load_IgnoresMalformedNumbersAndUsesLastDuplicateButRejectsInvalidNetworkSwitch()
     {
         var path = Path.Combine(_root, "settings.ini");
         File.WriteAllLines(
@@ -380,12 +380,14 @@ public sealed class IniSettingsStoreTests : IDisposable
                 "ExternalLyricsEnabled=not-a-boolean",
             ]);
 
-        var loaded = new IniSettingsStore(path).Load();
+        var store = new IniSettingsStore(path);
+        var loaded = store.Load();
 
         Assert.Equal(new AppSettings().WindowX, loaded.WindowX);
         Assert.Equal(240, loaded.WindowY);
         Assert.Equal(0.91, loaded.LyricsOffsetSeconds);
-        Assert.True(loaded.ExternalLyricsEnabled);
+        Assert.True(store.LoadFailed);
+        Assert.False(loaded.ExternalLyricsEnabled);
     }
 
     [Fact]

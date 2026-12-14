@@ -299,6 +299,48 @@ public sealed class TtmlLyricsParserTests
         Assert.Null(line.Romanization);
     }
 
+    [Theory]
+    [InlineData("zh-Hant", "zh-Hans", "會", "会")]
+    [InlineData("zh-Hans-CN", "zh-Hant-TW", "会", "會")]
+    [InlineData("zh-TW", "zh-CN", "會", "会")]
+    [InlineData("zh", "zh-Hans", "會", "会")]
+    public void ParseTtml_SkipsChineseReplacementsBeforeChoosingTranslations(string source, string target,
+        string original, string alternate)
+    {
+        var ttml = Wrap($"""
+            <p begin="1" end="2" itunes:key="L1"><span begin="1" end="2">{original}</span></p>
+            <p begin="2" end="3" itunes:key="L2">明天</p>
+            """, $"""
+            <iTunesMetadata><translations>
+              <translation type="replacement" xml:lang="{target}">
+                <text for="L1"><span begin="1" end="2">{alternate}</span></text><text for="L2">明天</text>
+              </translation>
+              <translation type="subtitle" xml:lang="en"><text for="L2">Tomorrow</text></translation>
+            </translations><transliterations>
+              <transliteration xml:lang="zh-Latn-pinyin"><text for="L1">huì</text></transliteration>
+            </transliterations></iTunesMetadata>
+            """).Replace("<tt ", $"<tt xml:lang=\"{source}\" ");
+        var lines = new TtmlLyricsParser().ParseTtml(ttml);
+
+        Assert.Null(lines[0].Translation);
+        Assert.Equal(original, lines[0].Text);
+        Assert.Equal(original, Assert.Single(lines[0].Words!).Text);
+        Assert.Equal("huì", lines[0].Romanization);
+        Assert.Equal("Tomorrow", lines[1].Translation);
+    }
+
+    [Fact]
+    public void ParseTtml_SkipsInlineScriptAlternativesButKeepsChineseTranslationsOfJapanese()
+    {
+        var ttml = Wrap("""
+            <p begin="1" end="2" xml:lang="zh-Hant">繁體<span ttm:role="x-translation" xml:lang="zh-Hans">繁体</span></p>
+            <p begin="2" end="3" xml:lang="ja">東京<span ttm:role="x-translation" xml:lang="zh-Hans">东京</span></p>
+            """);
+        var lines = new TtmlLyricsParser().ParseTtml(ttml);
+        Assert.Null(lines[0].Translation);
+        Assert.Equal("东京", lines[1].Translation);
+    }
+
     [Fact]
     public void ParseTtml_TranslationIdsAreExactNotPositionalAndBackgroundTranslationIsExcluded()
     {

@@ -80,8 +80,8 @@ public sealed partial class LyricsRuntimeService
         if (!target.CanManageLyrics || target.Player is not { } player) return new([], 0);
 
         var apple = SearchAppleChoicesAsync(player, refresh, cancellationToken);
-        var searches = LookupQueries(player).SelectMany(query => ExternalLyricsProviders
-            .Select(provider => SearchExternalChoiceAsync(provider, query, refresh, cancellationToken)));
+        var searches = LookupQueries(player, refresh).SelectMany(query => ExternalLyricsProviders
+            .Select(provider => SearchExternalChoiceAsync(provider, query, cancellationToken)));
         var results = await Task.WhenAll(searches.Prepend(apple)).ConfigureAwait(false);
         var choices = results.SelectMany(result => result.Choices);
         if (target.Document is { Lines.Count: > 0 } current)
@@ -107,7 +107,7 @@ public sealed partial class LyricsRuntimeService
             }
             if (refresh) matched.InvalidateFileIndex();
             var local = await matched.FindCandidatesAsync(player, token).ConfigureAwait(false);
-            var catalog = _catalogResolver is null ? null : await FetchCatalogAsync(player, token, refresh).ConfigureAwait(false);
+            var catalog = !CatalogEnabled ? null : await FetchCatalogAsync(player, token, refresh).ConfigureAwait(false);
             var ids = catalog?.LyricsIds ?? [];
             var choices = new List<LyricsChoice>();
             if (ids.Count > 0 && await matched.FindByLyricsIdsAsync(ids, token).ConfigureAwait(false) is { Lines.Count: > 0 } verified)
@@ -127,15 +127,15 @@ public sealed partial class LyricsRuntimeService
         }
     }
 
-    private static async Task<LyricsChoiceResults> SearchExternalChoiceAsync(IExternalLyricsProvider provider,
-        PlayerState player, bool refresh, CancellationToken token)
+    private async Task<LyricsChoiceResults> SearchExternalChoiceAsync(IExternalLyricsProvider provider,
+        ExternalLyricsRequest query, CancellationToken token)
     {
         try
         {
-            var fetch = FetchFromProviderAsync(provider, player, refresh, token);
+            var fetch = FetchFromProviderAsync(provider, query, token);
             ObserveFault(fetch);
             var document = await fetch.WaitAsync(token).ConfigureAwait(false);
-            return document is { Lines.Count: > 0 } && LyricsMatchPolicy.IsRecordingDurationCompatible(player.Duration, document.DurationSeconds)
+            return document is { Lines.Count: > 0 } && LyricsMatchPolicy.IsRecordingDurationCompatible(query.Player.Duration, document.DurationSeconds)
                 ? new([new(document, LyricsResolutionSource.ExternalProvider, provider.Name)], 0) : new([], 0);
         }
         catch (Exception) when (!token.IsCancellationRequested)
@@ -143,10 +143,6 @@ public sealed partial class LyricsRuntimeService
             return new([], 1);
         }
     }
-
-    private static Task<LyricsDocument?> FetchFromProviderAsync(IExternalLyricsProvider provider, PlayerState player,
-        bool refresh, CancellationToken token) =>
-        refresh ? provider.FetchFreshAsync(player, token) : provider.FetchAsync(player, token);
 
     private sealed record LyricsRequest(int TrackGeneration, bool Refresh = false, LyricsChoice? Choice = null, bool Remember = false);
 }

@@ -2,6 +2,10 @@ using AppleMusicLyrics.Core.Models;
 
 namespace AppleMusicLyrics.Core.Abstractions;
 
+/// <summary>Resolve alternate names lazily, only after a cache miss and only for sources that use them.</summary>
+public readonly record struct ExternalLyricsRequest(PlayerState Player, bool Refresh,
+    Func<CancellationToken, Task<CatalogSongNames?>>? ResolveChinaNames = null);
+
 /// <summary>
 /// Fetches lyrics for a track from somewhere other than Apple's own on-disk cache, for the songs
 /// that cache simply does not have.
@@ -27,4 +31,7 @@ public interface IExternalLyricsProvider
 
     Task<LyricsDocument?> FetchFreshAsync(PlayerState player, CancellationToken cancellationToken = default) =>
         FetchAsync(player, cancellationToken);
+
+    Task<LyricsDocument?> FetchForTrackAsync(ExternalLyricsRequest request, CancellationToken cancellationToken) =>
+        request.Refresh ? FetchFreshAsync(request.Player, cancellationToken) : FetchAsync(request.Player, cancellationToken);
 }

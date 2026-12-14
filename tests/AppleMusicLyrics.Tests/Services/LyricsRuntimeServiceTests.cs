@@ -2206,6 +2206,43 @@ public sealed class LyricsRuntimeServiceTests
     }
 
     [Fact]
+    public async Task DeviceCorrection_AddsToSavedOrDefaultAndPreviewDoesNotLeakAcrossTracks()
+    {
+        var song = new PlayerState("Song", "Artist", null, 0.0, 180, false);
+        var player = new MutableEnrichmentPlayer(song);
+        await using var runtime = new LyricsRuntimeService(new StubLyricsProvider(BuildDocument("demo", 180, "line", begin: 1)),
+            player, new LyricsSynchronizer(), lyricsOffsetSeconds: 0.9)
+        {
+            PerSongOffsetEnabled = true,
+            SongOffsets = new MemorySongOffsetStore(),
+            DeviceOffsetSeconds = -0.15,
+        };
+        runtime.SetSongOffset(song, 1.25);
+        var initial = await runtime.SnapshotAsync();
+        Assert.Equal(1.10, runtime.LyricsOffsetSeconds, 6);
+        Assert.NotNull(initial.ActiveLyric.CurrentLine);
+        // Settings opened before this track had enough metadata to enable its song editor.
+        runtime.Preview = new(null, 0.65, true, null);
+        Assert.Equal(1.10, runtime.LyricsOffsetSeconds, 6);
+        runtime.Preview = new(initial.TrackGeneration, 0.9, true, 0.75);
+        Assert.Null(runtime.GetFrameSnapshot().ActiveLyric.CurrentLine);
+        Assert.Equal(0.6, runtime.LyricsOffsetSeconds, 6);
+        player.State = song with { Title = "Next" };
+        await runtime.SnapshotAsync();
+        Assert.Equal(0.75, runtime.LyricsOffsetSeconds, 6);
+        runtime.Preview = null;
+        player.State = song;
+        await runtime.SnapshotAsync();
+        Assert.Equal(1.10, runtime.LyricsOffsetSeconds, 6);
+        runtime.SetSongOffset(song, null);
+        await runtime.SnapshotAsync();
+        Assert.Equal(0.75, runtime.LyricsOffsetSeconds, 6);
+        runtime.DeviceOffsetSeconds = 0.15;
+        Assert.NotNull(runtime.GetFrameSnapshot().ActiveLyric.CurrentLine);
+        Assert.Equal(1.05, runtime.LyricsOffsetSeconds, 6);
+    }
+
+    [Fact]
     public async Task SetSongOffset_UpdatesTheTargetSongWithoutChangingTheDefault()
     {
         var offsets = new MemorySongOffsetStore();
@@ -2513,6 +2550,15 @@ public sealed class LyricsRuntimeServiceTests
     private sealed class MemorySongOffsetStore : ISongOffsetStore
     {
         private readonly Dictionary<string, double> _offsets = new(StringComparer.Ordinal);
+
+        public double? TryGetOffset(PlayerState player) => TryGetOffset(player.Artist, player.Title);
+
+        public bool RememberOffset(PlayerState player, double? offsetSeconds)
+        {
+            if (offsetSeconds.HasValue) return RememberOffset(player.Artist, player.Title, offsetSeconds.Value);
+            _offsets.Remove($"{player.Artist}|{player.Title}");
+            return true;
+        }
 
         public double? TryGetOffset(string? artist, string? title) =>
             _offsets.TryGetValue($"{artist}|{title}", out var offset) ? offset : null;

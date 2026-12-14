@@ -15,10 +15,18 @@
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
-    <TextBlock x:Name="TrackTitleText" FontSize="21" FontWeight="SemiBold"
-               TextTrimming="CharacterEllipsis" Margin="0,0,0,6" />
-    <TextBlock x:Name="SearchStatusText" Grid.Row="1" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-               TextWrapping="Wrap" Margin="0,0,0,14" AutomationProperties.LiveSetting="Polite" />
+    <DockPanel Margin="0,0,0,6">
+      <Button x:Name="ImportButton" DockPanel.Dock="Right" Padding="12,6" Margin="12,0,0,0"
+              Content="{loc:Loc Lyrics.Selection.Import}" Click="ImportButton_OnClick" />
+      <TextBlock x:Name="TrackTitleText" FontSize="21" FontWeight="SemiBold"
+                 TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+    </DockPanel>
+    <StackPanel Grid.Row="1" Margin="0,0,0,14">
+      <TextBlock x:Name="SearchStatusText" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                 TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+      <TextBlock x:Name="ImportStatusText" TextWrapping="Wrap" Visibility="Collapsed"
+                 AutomationProperties.LiveSetting="Polite" />
+    </StackPanel>
     <Grid Grid.Row="2">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="2*" />

@@ -35,6 +35,7 @@ public enum LyricsResolutionSource
     AppleMusicCache,
     CatalogVerifiedCache,
     ExternalProvider,
+    LocalFile,
 }
 
 /// <summary>

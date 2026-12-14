@@ -2,6 +2,8 @@ using AppleMusicLyrics.Core.Models;
 
 namespace AppleMusicLyrics.Core.Abstractions;
 
+public sealed record CatalogSongNames(string Title, string Artist);
+
 /// <summary>
 /// Resolves the playing track to the lyricsIds it could legitimately own, so a caller holding
 /// several cached lyrics files can tell which one is actually this song.
@@ -19,6 +21,10 @@ public interface ICatalogSongResolver
 
     Task<IReadOnlyList<string>> RefreshLyricsIdCandidatesAsync(PlayerState player, CancellationToken cancellationToken = default) =>
         ResolveLyricsIdCandidatesAsync(player, cancellationToken);
+
+    /// <summary>Optional localized metadata for the same recording, never a replacement for playback identity.</summary>
+    Task<CatalogSongNames?> ResolveChinaNamesAsync(PlayerState player, CancellationToken cancellationToken = default) =>
+        Task.FromResult<CatalogSongNames?>(null);
 
     /// <summary>Checks cached Apple ids directly when keyword search omits a release.</summary>
     Task<IReadOnlyList<string>> VerifyCachedLyricsIdsAsync(

@@ -9,6 +9,58 @@ namespace AppleMusicLyrics.Tests.Catalog;
 
 public sealed class ITunesCatalogSongResolverTests
 {
+    private static readonly PlayerState FishLeong = new("會呼吸的痛", "Fish Leong", "崇拜", 61, 272.973, true);
+    private const string PlayingRelease = """
+        {"results":[{"trackId":1097016179,"trackName":"會呼吸的痛","artistName":"Fish Leong","collectionName":"崇拜","trackTimeMillis":272973}]}
+        """;
+
+    [Fact]
+    public async Task ChinaNamesReuseTheExactIdAndShareOneLookupAcrossProviders()
+    {
+        var handler = new StorefrontHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/search") return PlayingRelease;
+            Assert.Equal("/lookup?id=1097016179&country=cn", request.RequestUri.PathAndQuery);
+            return """
+                {"results":[{"trackId":1,"trackName":"wrong","artistName":"wrong","trackTimeMillis":272973},
+                  {"trackId":1097016179,"trackName":"会呼吸的痛","artistName":"梁静茹","trackTimeMillis":272973}]}
+                """;
+        });
+        using var resolver = new ITunesCatalogSongResolver(messageHandler: handler);
+        Assert.Equal(["AP_1097016179"], await resolver.ResolveLyricsIdCandidatesAsync(FishLeong));
+        var names = await resolver.ResolveChinaNamesAsync(FishLeong);
+        Assert.Equal("会呼吸的痛", names?.Title);
+        Assert.Equal("梁静茹", names?.Artist);
+        Assert.Equal(names, await resolver.ResolveChinaNamesAsync(FishLeong with { Position = 78 }));
+        Assert.Equal(2, handler.RequestCount);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            resolver.ResolveChinaNamesAsync(FishLeong, new CancellationToken(true)));
+    }
+
+    [Theory]
+    [InlineData(1, 272973, "梁静茹")]
+    [InlineData(1097016179, 282973, "梁静茹")]
+    [InlineData(1097016179, 0, "梁静茹")]
+    [InlineData(1097016179, 272973, " ")]
+    public async Task ChinaNamesRequireSameTrackCompatibleAudioAndBothNames(long id, int millis, string artist)
+    {
+        var handler = new StorefrontHandler(request => request.RequestUri!.AbsolutePath == "/search" ? PlayingRelease
+            : $$"""{"results":[{"trackId":{{id}},"trackName":"会呼吸的痛","artistName":"{{artist}}","trackTimeMillis":{{millis}}}]}""");
+        using var resolver = new ITunesCatalogSongResolver(messageHandler: handler);
+        Assert.Null(await resolver.ResolveChinaNamesAsync(FishLeong));
+        Assert.Equal(2, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task ChinaNamesDoNotTrustPartialSearchMatches()
+    {
+        var handler = new StubHandler(PlayingRelease.Replace("會呼吸的痛", "會呼吸的痛 (现场)"));
+        using var resolver = new ITunesCatalogSongResolver("us", messageHandler: handler);
+        Assert.NotEmpty(await resolver.ResolveLyricsIdCandidatesAsync(FishLeong));
+        Assert.Null(await resolver.ResolveChinaNamesAsync(FishLeong));
+        Assert.Equal(1, handler.RequestCount);
+    }
+
     [Theory]
     [InlineData("Welcome to Taichung City", "Flesh Juicer", 103222, 1545337667, true)]
     [InlineData("Welcome to Taichung City", "Flesh Juicer", 183111, 1545337667, false)]

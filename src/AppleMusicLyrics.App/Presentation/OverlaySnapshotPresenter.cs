@@ -236,6 +236,7 @@ public static class OverlaySnapshotPresenter
         {
             LyricsResolutionSource.AppleMusicCache or LyricsResolutionSource.CatalogVerifiedCache => text.Text("Lyrics.SourceAppleCache"),
             LyricsResolutionSource.ExternalProvider => text.Text("Lyrics.SourceExternal"),
+            LyricsResolutionSource.LocalFile => text.Text("Lyrics.Selection.LocalFile"),
             _ => text.Text("Lyrics.SourceLyrics"),
         };
     }

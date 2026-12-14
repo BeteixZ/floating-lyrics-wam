@@ -27,26 +27,31 @@ public static class AppCompositionRoot
     {
         var settingsStore = new IniSettingsStore(GetWritableDataPath("settings.ini"));
         var settings = LoadSettings(settingsStore);
+        // Package validation may run on a machine with a real playback session.
+        if (App.IsSmokeTest)
+        {
+            settings.CatalogLookupEnabled = settings.ExternalLyricsEnabled = settings.CheckForUpdates = false;
+            settings.PersistExternalLyricsCache = false;
+        }
         var scanner = new AppleMusicCacheScanner(new TtmlLyricsParser());
         var playerProvider = new GlobalMediaSessionProvider(settings.AllowNonAppleMediaSessions);
-        var catalogResolver = settings.CatalogLookupEnabled
-            ? new ITunesCatalogSongResolver(
-                settings.CatalogStorefronts,
-                GetWritableDataPath("catalog-cache.json"),
-                settings.CatalogLookupTimeoutSeconds)
-            : null;
-        // Cache management stays available even while online providers are disabled.
+        // Construction does not make requests. The runtime controls network access separately
+        // so existing caches remain readable and either service can be enabled without a restart.
+        var catalogResolver = new ITunesCatalogSongResolver(
+            settings.CatalogStorefronts,
+            GetWritableDataPath("catalog-cache.json"),
+            settings.CatalogLookupTimeoutSeconds);
         var externalCache = new ExternalLyricsCache(GetWritableDataPath("external-lyrics-cache"));
         externalCache.Configure(settings.PersistExternalLyricsCache, settings.ExternalLyricsCacheMaxMegabytes);
-        IExternalLyricsProvider[] externalProviders = settings.ExternalLyricsEnabled
-            // The unified cache owns the full disk quota. Leave any legacy lrclib-cache.json
-            // untouched; do not also enable LRCLIB's private persistent cache.
-            // Query order is selection priority: NetEase Cloud Music, QQ Music, then LRCLIB.
-            // Untimed Apple lyrics fall through to the synchronized online sources, including LRCLIB.
-            ? [new NetEaseLyricsProvider(settings.ExternalLyricsTimeoutSeconds),
-                new QQMusicLyricsProvider(settings.ExternalLyricsTimeoutSeconds),
-                new LrcLibLyricsProvider(timeoutSeconds: settings.ExternalLyricsTimeoutSeconds)]
-            : [];
+        // The unified cache owns the full disk quota. Leave any legacy lrclib-cache.json
+        // untouched; do not also enable LRCLIB's private persistent cache.
+        // Query order is selection priority: NetEase Cloud Music, QQ Music, then LRCLIB.
+        IExternalLyricsProvider[] externalProviders =
+        [
+            new NetEaseLyricsProvider(settings.ExternalLyricsTimeoutSeconds),
+            new QQMusicLyricsProvider(settings.ExternalLyricsTimeoutSeconds),
+            new LrcLibLyricsProvider(timeoutSeconds: settings.ExternalLyricsTimeoutSeconds),
+        ];
         externalProviders = externalProviders.Select(provider =>
             (IExternalLyricsProvider)new CachedExternalLyricsProvider(provider, externalCache)).ToArray();
         var runtimeService = new LyricsRuntimeService(
@@ -69,6 +74,8 @@ public static class AppCompositionRoot
             LineLeadSeconds = 0.22,
             ExternalLyricsProviders = externalProviders,
         };
+        runtimeService.ConfigureOnlineSources(settings.CatalogLookupEnabled, settings.ExternalLyricsEnabled,
+            settings.PersistExternalLyricsCache);
 
         return new AppRuntimeComposition(
             settingsStore,
@@ -80,24 +87,7 @@ public static class AppCompositionRoot
             runtimeService);
     }
 
-    /// <summary>
-    /// Loads the settings. When the file exists but cannot be read, the user may have turned
-    /// network access off in it, so this run stays offline instead of assuming the defaults,
-    /// which allow it: no Apple catalog lookup, online lyrics, or update check. The store does
-    /// not save over the unread file, so these values never replace the user's own.
-    /// </summary>
-    internal static AppSettings LoadSettings(IniSettingsStore store)
-    {
-        var settings = store.Load();
-        if (store.LoadFailed)
-        {
-            settings.CatalogLookupEnabled = false;
-            settings.ExternalLyricsEnabled = false;
-            settings.CheckForUpdates = false;
-        }
-
-        return settings;
-    }
+    internal static AppSettings LoadSettings(IniSettingsStore store) => store.Load();
 
     internal static string GetWritableDataPath(string fileName)
     {

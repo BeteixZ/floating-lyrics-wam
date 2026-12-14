@@ -21,6 +21,80 @@ namespace AppleMusicLyrics.Tests.Display;
 public sealed class SettingsWindowBindingTests
 {
     [Fact]
+    public void Calibration_ChangingTrackDisablesOldEditorAndKeepsEarlierEdits() => OnSta(() =>
+    {
+        var saved = new List<double>();
+        var window = new SettingsWindow(new AppSettings(), songOffset: new("Original", 0.9, saved.Add)) { EditedTrack = 3 };
+        try
+        {
+            window.ShowCalibration();
+            SelectTab(window, "LyricsTab");
+            var slider = (Slider)window.FindName("SongOffsetSlider");
+            window.ObserveTrack(3);
+            Assert.True(slider.IsEnabled);
+            slider.Value = 1.05;
+            window.ObserveTrack(4);
+            Assert.False(slider.IsEnabled);
+            Assert.Equal(Visibility.Visible, ((TextBlock)window.FindName("TrackChangedHint")).Visibility);
+            ((Button)window.FindName("ApplyButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(1.05, Assert.Single(saved));
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void TimingEditor_PreviewsPerDeviceChangesAndResetsWithoutPinningTheDefault() => OnSta(() =>
+    {
+        var settings = new AppSettings();
+        settings.SetDeviceOffset("Headphones", -0.12);
+        var resets = 0;
+        var saved = new List<double>();
+        AppSettings? applied = null;
+        var window = new SettingsWindow(settings, s => applied = s,
+            songOffset: new("Pinned song", 1.1, saved.Add, () => resets++));
+        try
+        {
+            SelectTab(window, "LyricsTab");
+            (double? Song, double Device) preview = default;
+            window.TimingChanged += (_, _, song, device) => preview = (song, device);
+            void Click(string name) => ((Button)window.FindName(name)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.SetAudioDevice("Headphones", "Headphones");
+            var slider = (Slider)window.FindName("DeviceOffsetSlider");
+            Assert.Equal(-0.12, slider.Value, 6);
+            slider.Value = -0.25;
+            Click("AdvanceSongButton");
+            Assert.Equal(1.15, preview.Song);
+            Assert.Equal(-0.25, preview.Device);
+            Assert.Equal(-0.12, settings.GetDeviceOffset("Headphones"));
+            Assert.Empty(saved);
+            Click("ApplyButton");
+            Assert.Equal(1.15, Assert.Single(saved));
+            Assert.Equal(-0.25, applied!.GetDeviceOffset("Headphones"));
+            window.SetAudioDevice("Speakers", "Speakers");
+            Assert.Equal(0, slider.Value, 6);
+            slider.Value = 0.1;
+            window.SetAudioDevice("Headphones", "Headphones");
+            Assert.Equal(-0.25, slider.Value, 6);
+            Click("ResetSongOffsetButton");
+            Assert.Null(preview.Song);
+            Click("ResetDeviceButton");
+            Click("ApplyButton");
+            Assert.Equal(1, resets);
+            Assert.NotNull(applied);
+            Assert.Equal(0.1, applied.GetDeviceOffset("Speakers"));
+            Assert.Equal(0, applied.GetDeviceOffset("Headphones"));
+            ((Slider)window.FindName("LyricsOffsetSlider")).Value = 0.75;
+            Assert.Equal(0.75, ((Slider)window.FindName("SongOffsetSlider")).Value);
+            Click("ApplyButton");
+            Assert.Equal(1, resets);
+            Assert.Single(saved);
+            window.SetAudioDevice(null, null);
+            Assert.False(slider.IsEnabled);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void Apply_KeepsTheGlobalOffsetSeparateFromTheSongBeingEdited() => OnSta(() =>
     {
         AppSettings? applied = null;

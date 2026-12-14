@@ -9,6 +9,7 @@ public sealed record LyricsLine(
     string? Translation = null,
     string? Romanization = null)
 {
+    public string? Language { get; init; }
     public string? VocalistId { get; init; }
     public IReadOnlyList<LyricsLine>? BackgroundVocals { get; init; }
 }

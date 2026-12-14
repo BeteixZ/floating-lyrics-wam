@@ -9,6 +9,7 @@ public static class LyricsTranslationMerger
     {
         if (original.Count == 0 || translated.Count == 0) return original;
         var normalizedOriginal = original.Select(line => MetadataMatching.Normalize(line.Text)).ToArray();
+        var compareScripts = !ChineseScriptComparison.HasKana(original);
         var skipTranslated = new bool[translated.Count];
         var cleanedTranslated = new string?[translated.Count];
         for (var candidate = 0; candidate < translated.Count; candidate++)
@@ -19,8 +20,9 @@ public static class LyricsTranslationMerger
             // nothing here and cannot claim a neighbouring lyric's slot either.
             skipTranslated[candidate] = cleanedTranslated[candidate] is null
                 || original.Select((line, index) => (line, index)).Any(item =>
-                    normalizedOriginal[item.index] == normalized
-                    && Math.Abs(item.line.Begin - translated[candidate].Begin) <= 0.5);
+                    Math.Abs(item.line.Begin - translated[candidate].Begin) <= 0.5
+                    && (normalizedOriginal[item.index] == normalized
+                        || (compareScripts && ChineseScriptComparison.IsCopy(item.line, cleanedTranslated[candidate]!))));
         }
         var pairs = new List<(int Original, int Translated, double Delta)>();
         for (var index = 0; index < original.Count; index++)

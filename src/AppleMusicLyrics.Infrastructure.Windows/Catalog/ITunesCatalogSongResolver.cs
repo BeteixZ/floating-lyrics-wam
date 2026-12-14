@@ -7,9 +7,8 @@ using AppleMusicLyrics.Core.Models;
 namespace AppleMusicLyrics.Infrastructure.Windows.Catalog;
 
 /// <summary>
-/// Resolves the playing track to Apple catalog song ids through the public iTunes Search endpoint,
-/// which needs no developer token, no account, and sends only the track's title and artist.
-/// Results are returned as lyricsIds so callers can compare them directly against cached files.
+/// Uses the public iTunes Search API to find songs by title and artist, verify cached ids
+/// and retrieve local names for a matched song. No account or developer token is needed.
 /// </summary>
 public sealed class ITunesCatalogSongResolver : ICatalogSongResolver, IDisposable
 {
@@ -30,6 +29,10 @@ public sealed class ITunesCatalogSongResolver : ICatalogSongResolver, IDisposabl
     private readonly LinkedList<string> _cacheOrder = new();
     // Session-only: new lyric files can appear at any time, so misses are never persisted.
     private readonly Dictionary<string, HashSet<long>> _verifiedMisses = new(StringComparer.Ordinal);
+    // A normal search also returns partial matches. Only an exact recording may supply
+    // different names. Keep that evidence separate from the persisted ranked id lists.
+    private readonly Dictionary<string, long?> _exactSearchIds = new(StringComparer.Ordinal);
+    private readonly Dictionary<long, ChinaRecording?> _chinaRecordings = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private bool _cacheLoaded;
 
@@ -73,7 +76,12 @@ public sealed class ITunesCatalogSongResolver : ICatalogSongResolver, IDisposabl
             {
                 return cached;
             }
-            if (refresh) _verifiedMisses.Remove("verified|" + key);
+            if (refresh)
+            {
+                _verifiedMisses.Remove("verified|" + key);
+                if (_exactSearchIds.Remove(key, out var previous) && previous.HasValue)
+                    _chinaRecordings.Remove(previous.Value);
+            }
 
             var resolved = await QueryStorefrontsAsync(player, cancellationToken).ConfigureAwait(false);
             if (resolved.Count == 0)
@@ -90,6 +98,71 @@ public sealed class ITunesCatalogSongResolver : ICatalogSongResolver, IDisposabl
         {
             _gate.Release();
         }
+    }
+
+    public async Task<CatalogSongNames?> ResolveChinaNamesAsync(
+        PlayerState player, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_storefronts.Count == 0 || string.IsNullOrWhiteSpace(player.Title) || string.IsNullOrWhiteSpace(player.Artist)
+            || !double.IsFinite(player.Duration) || player.Duration <= 0) return null;
+
+        // Bound the entire optional lookup, even if multiple storefronts are configured.
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budget.CancelAfter(_httpClient.Timeout);
+        var token = budget.Token;
+        var key = BuildCacheKey(player);
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            EnsureCacheLoaded();
+            long? id;
+            if (_cache.TryGetValue("verified|" + key, out var verified) && verified.Length > 0)
+                id = CatalogLyricsId.ToCatalogId(verified[0]);
+            else if (!_exactSearchIds.TryGetValue(key, out id))
+            {
+                // A confident local file can skip catalog search altogether. Older on-disk
+                // search entries also lack the distinction between partial and exact hits.
+                await QueryStorefrontsAsync(player, token).ConfigureAwait(false);
+                id = _exactSearchIds[key];
+            }
+            if (id is not > 0) return null;
+            if (!_chinaRecordings.TryGetValue(id.Value, out var recording))
+            {
+                recording = await LookupChinaRecordingAsync(id.Value, token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                if (_chinaRecordings.Count >= MaxCacheEntries) _chinaRecordings.Clear();
+                _chinaRecordings[id.Value] = recording;
+            }
+            return recording is not null && LyricsMatchPolicy.IsRecordingDurationCompatible(player.Duration, recording.Seconds)
+                ? recording.Names : null;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task<ChinaRecording?> LookupChinaRecordingAsync(long id, CancellationToken token)
+    {
+        var url = $"https://itunes.apple.com/lookup?id={id}&country=cn";
+        using var response = await _httpClient.GetAsync(url, token).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token).ConfigureAwait(false));
+        if (!json.RootElement.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array)
+            throw new JsonException("Invalid Apple catalog lookup response.");
+        foreach (var item in results.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("trackId", out var track)
+                || track.ValueKind != JsonValueKind.Number || !track.TryGetInt64(out var trackId) || trackId != id
+                || !item.TryGetProperty("trackTimeMillis", out var duration) || duration.ValueKind != JsonValueKind.Number
+                || !duration.TryGetInt64(out var millis) || millis <= 0) continue;
+            var title = TryGetString(item, "trackName")?.Trim();
+            var artist = TryGetString(item, "artistName")?.Trim();
+            if (!string.IsNullOrEmpty(title) && !string.IsNullOrEmpty(artist))
+                return new ChinaRecording(new CatalogSongNames(title, artist), millis / 1000.0);
+        }
+        return null;
     }
 
     public async Task<IReadOnlyList<string>> VerifyCachedLyricsIdsAsync(
@@ -210,10 +283,15 @@ public sealed class ITunesCatalogSongResolver : ICatalogSongResolver, IDisposabl
             }
         }
 
-        return ranked
+        var ordered = ranked
             .OrderByDescending(candidate => candidate.Score)
             .ThenBy(candidate => candidate.DurationDelta)
-            .Select(candidate => candidate.LyricsId)
+            .ToArray();
+        var exact = ordered.FirstOrDefault(candidate => candidate.IsStrongMatch
+            && candidate.DurationDelta <= LyricsMatchPolicy.DurationToleranceSeconds);
+        if (_exactSearchIds.Count >= MaxCacheEntries) _exactSearchIds.Clear();
+        _exactSearchIds[BuildCacheKey(player)] = CatalogLyricsId.ToCatalogId(exact?.LyricsId);
+        return ordered.Select(candidate => candidate.LyricsId)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
@@ -459,4 +537,5 @@ public sealed class ITunesCatalogSongResolver : ICatalogSongResolver, IDisposabl
     }
 
     private sealed record CatalogCandidate(string LyricsId, int Score, double DurationDelta, bool IsStrongMatch);
+    private sealed record ChinaRecording(CatalogSongNames Names, double Seconds);
 }

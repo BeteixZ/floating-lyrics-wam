@@ -32,9 +32,10 @@ Apple Music for Windows has no desktop lyrics. Apple Music Lyrics adds an always
 
 - Reads Apple Music's own lyric cache, including word timing, translations, romanization, duet parts, and background vocals
 - Optional online lyrics from NetEase Cloud Music, QQ Music, and LRCLIB, preferring whichever source covers the song with word timing and translations
+- NetEase and QQ Music can use verified mainland Chinese titles and artist names. The overlay shows only one copy of a line supplied in both Traditional and Simplified Chinese
 - Online lyrics are re-timed onto Apple's line starts when Apple has the song, fixing providers whose lines start early or late
 - Strict matching with Apple catalog verification: no lyrics is preferred over the wrong lyrics
-- Right-click to search again or pick a different lyric version for the current song
+- Search again, choose a different version or import a local LRC or TTML file with a preview that follows playback
 
 **Display**
 
@@ -73,8 +74,10 @@ From then on the app checks for new versions and updates itself: use **Check for
 | --- | --- |
 | Show/hide, Pure Mode, single-/two-line mode, click-through, Settings | Tray icon menu |
 | Move the overlay | Drag it (turn off **Click through** first) |
-| Search again or choose another lyric version | Right-click the lyrics |
-| Lyrics too early or late | **Settings → Lyrics → Lyrics advance**, optionally **Remember lyric offset per song** |
+| Search again or choose another version | Use the tray menu, or right-click the lyrics when click-through is off |
+| Import lyrics | **Tray → Choose lyrics… → Import LRC or TTML…**, preview and apply the selected lyrics |
+| Lyrics too early or late | **Tray → Timing calibration…** to adjust the default, individual recording or output device |
+| Use the keyboard | **Tray → Global shortcuts…** to enable and customize individual shortcuts. All start off |
 | Turn word highlighting, translations, or romanization on/off | **Settings → Lyrics** |
 | Disable all network access | **Settings → Advanced** |
 
@@ -99,13 +102,13 @@ With word highlighting and translations both off, a verified Apple result with l
 <details>
 <summary><b>No lyrics appear for a song.</b></summary>
 
-The app first looks for lyrics Apple Music has cached. If none match and online lyrics are enabled, it searches NetEase, QQ Music, and LRCLIB. A song can still have no lyrics when none of these sources has it, or when the match is too uncertain to show. Try **Search lyrics again** from the right-click menu, or **Choose lyrics…** to pick a candidate yourself. **Allow low-confidence matches** in Advanced settings trades accuracy for coverage.
+The overlay hides when no lyrics match confidently. Try **Search lyrics again** in the tray or **Choose lyrics…** to import a timestamped LRC or TTML file up to 2 MiB. Remembering the version saves a local copy of the parsed lyrics. You can move the original file or switch back to automatic selection at any time. With online lyrics off, downloaded lyrics remain available while caching is enabled.
 </details>
 
 <details>
 <summary><b>The lyrics are slightly early or late.</b></summary>
 
-Adjust **Lyrics advance** in the Lyrics tab. It covers your audio output latency and personal preference. Turn on **Remember lyric offset per song** to keep a correction for individual songs.
+Open **Timing calibration…** in the tray. Increase the advance for late lyrics or decrease it for early lyrics. Adjust one recording in 50 ms steps or choose **Use default** to clear its override. The app adds the saved correction for the Windows default playback device, even if Apple Music is routed to another output.
 </details>
 
 <details>

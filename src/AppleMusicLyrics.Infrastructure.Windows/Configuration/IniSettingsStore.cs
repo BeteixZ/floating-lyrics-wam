@@ -44,12 +44,12 @@ public sealed class IniSettingsStore : ISettingsStore
     }
 
     /// <summary>
-    /// The settings file exists but could not be read. The app then runs on defaults, and
-    /// <see cref="Save"/> leaves the unread file alone instead of replacing it with them.
+    /// The file exists but could not be read reliably. The app stays offline, and
+    /// <see cref="Save"/> leaves the user's original file alone.
     /// </summary>
     public bool LoadFailed { get; private set; }
 
-    /// <summary>Why the last <see cref="Load"/> fell back to defaults, if it did.</summary>
+    /// <summary>Why the last <see cref="Load"/> could not recover the settings, if applicable.</summary>
     public Exception? LoadError { get; private set; }
 
     public AppSettings Load()
@@ -70,13 +70,12 @@ public sealed class IniSettingsStore : ISettingsStore
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             // A file locked by antivirus, sync, or another instance must not crash startup.
-            LoadFailed = true;
-            LoadError = error;
-            return new AppSettings();
+            return StayOffline(new AppSettings(), error);
         }
 
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var insideSection = false;
+        var malformed = false;
         foreach (var rawLine in lines)
         {
             var line = rawLine.Trim();
@@ -102,17 +101,30 @@ public sealed class IniSettingsStore : ISettingsStore
                 // Last value wins so a hand-edited duplicate cannot prevent startup.
                 values[parts[0].Trim()] = parts[1].Trim();
             }
+            else
+            {
+                // A truncated line can be a network preference that lost its value.
+                malformed = true;
+            }
         }
 
         var settings = new AppSettings();
+        var hasValidSetting = false;
         var properties = typeof(AppSettings).GetProperties(BindingFlags.Public | BindingFlags.Instance);
         foreach (var property in properties)
         {
-            if (values.TryGetValue(property.Name, out var rawValue)
-                && TryParseValue(property.PropertyType, rawValue, out var parsed)
+            // Older versions legitimately omit some or all network switches.
+            if (!values.TryGetValue(property.Name, out var rawValue)) continue;
+            if (TryParseValue(property.PropertyType, rawValue, out var parsed)
                 && IsWithinBounds(property.Name, parsed))
             {
                 property.SetValue(settings, parsed);
+                hasValidSetting = true;
+            }
+            else if (property.Name is nameof(AppSettings.CatalogLookupEnabled)
+                or nameof(AppSettings.ExternalLyricsEnabled) or nameof(AppSettings.CheckForUpdates))
+            {
+                malformed = true;
             }
         }
 
@@ -129,6 +141,20 @@ public sealed class IniSettingsStore : ISettingsStore
             settings.PureModeRelativeCenterX = settings.PureModeRelativeCenterY = -1.0;
         }
 
+        // A missing or empty section is not a first run. Keep any readable preferences, but
+        // never infer permission to contact online services from an unusable file.
+        return malformed || !hasValidSetting
+            ? StayOffline(settings, new InvalidDataException($"Invalid [{SectionName}] section or network preferences."))
+            : settings;
+    }
+
+    private AppSettings StayOffline(AppSettings settings, Exception error)
+    {
+        LoadFailed = true;
+        LoadError = error;
+        settings.CatalogLookupEnabled = false;
+        settings.ExternalLyricsEnabled = false;
+        settings.CheckForUpdates = false;
         return settings;
     }
 

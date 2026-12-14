@@ -1,16 +1,16 @@
+using AppleMusicLyrics.Core.Models;
+
 namespace AppleMusicLyrics.Core.Abstractions;
 
 /// <summary>
-/// Persists the hand-tuned lyric offset per song so the same track keeps its calibration
-/// across restarts. Keys are derived from artist and title; implementations normalize them.
+/// Persists the hand-tuned advance for a particular recording, excluding the output device.
 /// </summary>
 public interface ISongOffsetStore
 {
-    double? TryGetOffset(string? artist, string? title);
+    double? TryGetOffset(PlayerState player);
 
     /// <summary>
-    /// Remembers the offset and saves it. Returns false when it could not be saved; it then
-    /// applies until the app exits.
+    /// A null offset restores the global default. Returns false if the change is memory-only.
     /// </summary>
-    bool RememberOffset(string? artist, string? title, double offsetSeconds);
+    bool RememberOffset(PlayerState player, double? offsetSeconds);
 }

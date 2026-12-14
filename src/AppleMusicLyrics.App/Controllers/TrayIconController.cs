@@ -20,7 +20,9 @@ public sealed class TrayIconController : IDisposable
     private readonly Forms.ToolStripMenuItem? _logsMenuItem;
     private readonly Forms.ToolStripMenuItem _refreshLyricsMenuItem;
     private readonly Forms.ToolStripMenuItem _chooseLyricsMenuItem;
+    private readonly Forms.ToolStripMenuItem? _calibrationMenuItem;
     private readonly Forms.ToolStripMenuItem _updateMenuItem;
+    private readonly Forms.ToolStripMenuItem? _hotkeysMenuItem;
     private readonly Forms.ToolStripMenuItem _settingsMenuItem;
     private readonly Forms.ToolStripMenuItem _exitMenuItem;
 
@@ -38,7 +40,9 @@ public sealed class TrayIconController : IDisposable
         Action openSettings,
         Action exit,
         Action openUpdates,
-        Action? openLogs = null)
+        Action? openLogs = null,
+        Action? openHotkeys = null,
+        Action? openCalibration = null)
     {
         var menu = new Forms.ContextMenuStrip();
         var text = LocalizationManager.Instance;
@@ -53,8 +57,10 @@ public sealed class TrayIconController : IDisposable
         menu.Items.Add(new Forms.ToolStripSeparator());
         _refreshLyricsMenuItem = AddItem(menu, text.Text("Lyrics.Menu.Rescan"), dispatcher, refreshLyrics);
         _chooseLyricsMenuItem = AddItem(menu, text.Text("Lyrics.Menu.Choose"), dispatcher, chooseLyrics);
+        if (openCalibration is not null) _calibrationMenuItem = AddItem(menu, text.Text("Tray.Calibration"), dispatcher, openCalibration);
         menu.Items.Add(new Forms.ToolStripSeparator());
         _updateMenuItem = AddItem(menu, text.Text("Update.Tray.Check"), dispatcher, openUpdates);
+        if (openHotkeys is not null) _hotkeysMenuItem = AddItem(menu, text.Text("Tray.Hotkeys"), dispatcher, openHotkeys);
         _settingsMenuItem = AddItem(menu, text.Text("Tray.Settings"), dispatcher, openSettings);
         _exitMenuItem = AddItem(menu, text.Text("Tray.Exit"), dispatcher, exit);
 
@@ -120,9 +126,11 @@ public sealed class TrayIconController : IDisposable
         _chooseLyricsMenuItem.Text = text.Text("Lyrics.Menu.Choose");
         _refreshLyricsMenuItem.Enabled = canManageLyrics;
         _chooseLyricsMenuItem.Enabled = canManageLyrics;
+        if (_calibrationMenuItem is not null) _calibrationMenuItem.Text = text.Text("Tray.Calibration");
         _updateMenuItem.Text = _availableUpdateVersion is null
             ? text.Text("Update.Tray.Check")
             : text.Format("Update.Tray.Available", _availableUpdateVersion);
+        if (_hotkeysMenuItem is not null) _hotkeysMenuItem.Text = text.Text("Tray.Hotkeys");
         _settingsMenuItem.Text = text.Text("Tray.Settings");
         _exitMenuItem.Text = text.Text("Tray.Exit");
         _clickThroughMenuItem.Checked = clickThrough;

@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
+using AppleMusicLyrics.Core.Abstractions;
 using AppleMusicLyrics.Core.Models;
 using AppleMusicLyrics.Infrastructure.Windows.External;
 using Xunit;
@@ -12,6 +13,30 @@ namespace AppleMusicLyrics.Tests.External;
 
 public sealed class QQMusicLyricsProviderTests
 {
+    [Fact]
+    public async Task ChinaNamesAreUsedForBothQQSearchesAndEmbeddedTags()
+    {
+        var player = new PlayerState("會呼吸的痛", "Fish Leong", "崇拜", 61, 272.973, true);
+        const string row = """{"id":411228,"name":"会呼吸的痛","singer":[{"name":"梁静茹"}],"album":{"name":"崇拜"},"interval":273}""";
+        var handler = new RoutedHandler((request, _) => Task.FromResult(
+            request.Uri.AbsolutePath.Contains("lyric_download", StringComparison.Ordinal)
+                ? XmlResponse("[ti:会呼吸的痛]\n[ar:梁静茹]\n[0,900]会呼吸的痛 - 梁静茹(0,900)\n[1000,1000]Synthetic(1000,1000)")
+                : SearchResponse(request, row)));
+        using var provider = new QQMusicLyricsProvider(messageHandler: handler);
+        var query = new ExternalLyricsRequest(player, false,
+            _ => Task.FromResult<CatalogSongNames?>(new("会呼吸的痛", "梁静茹")));
+
+        var document = await provider.FetchForTrackAsync(query, CancellationToken.None);
+
+        Assert.Equal("QQMUSIC_411228", document?.LyricsId);
+        Assert.Equal("Synthetic", Assert.Single(document!.Lines).Text);
+        Assert.Equal(3, handler.Requests.Count);
+        var smartbox = Assert.Single(handler.Requests, r => r.Uri.AbsolutePath.Contains("smartbox"));
+        Assert.Equal("?key=会呼吸的痛 梁静茹", Uri.UnescapeDataString(smartbox.Uri.Query));
+        using var desktop = JsonDocument.Parse(Assert.Single(handler.Requests, r => r.Uri.Host == "u.y.qq.com").Body);
+        Assert.Equal("会呼吸的痛 梁静茹", desktop.RootElement.GetProperty("req_1").GetProperty("param").GetProperty("query").GetString());
+    }
+
     // A hanging search then expires after half a second while the rest of the lookup keeps a
     // generous budget, so a slow CI machine cannot turn the expected timeout into a cancellation.
     private static QQMusicLyricsProvider CreateWithShortSearchBudget(HttpMessageHandler handler)

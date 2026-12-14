@@ -6,6 +6,29 @@ namespace AppleMusicLyrics.Tests.Parsing;
 
 public sealed class LyricsContentFilterTests
 {
+    [Theory]
+    [InlineData("繁體的愛，會有以後", "繁体的爱 会有以后")]
+    [InlineData("会有明天", "會有明天")]
+    [InlineData("明天", "明天")]
+    public void Clean_RemovesScriptCopiesFromPreviouslySavedChoices(string text, string copy)
+    {
+        var original = new LyricsLine(0, 1, text, Words: [new(0, 1, text)], Translation: copy, Romanization: "reading");
+        var document = new LyricsDocument("AP_1", "ok", "saved", DateTimeOffset.UtcNow, [original]);
+        var cleaned = LyricsContentFilter.Clean(document);
+        Assert.Equal(original with { Translation = null }, Assert.Single(cleaned.Lines));
+        Assert.Same(cleaned, LyricsContentFilter.Clean(document));
+    }
+
+    [Fact]
+    public void Clean_KeepsRealTranslationsAndHonorsJapaneseLanguageEvidence()
+    {
+        var document = new LyricsDocument(null, "ok", "sample", DateTimeOffset.UtcNow,
+            [new LyricsLine(0, 1, "東京", Translation: "东京") { Language = "ja-Latn" },
+                new LyricsLine(1, 2, "有一天", Translation: "One day"),
+                new LyricsLine(2, 3, "天氣變了", Translation: "天气冷了")]);
+        Assert.Same(document, LyricsContentFilter.Clean(document));
+    }
+
     [Fact]
     public void Clean_RemovesOriginalCreditRowsAndCleansTranslationsWithoutChangingSungTiming()
     {

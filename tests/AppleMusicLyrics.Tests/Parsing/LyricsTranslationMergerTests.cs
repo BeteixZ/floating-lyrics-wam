@@ -7,6 +7,26 @@ namespace AppleMusicLyrics.Tests.Parsing;
 public sealed class LyricsTranslationMergerTests
 {
     [Fact]
+    public void MergeLines_ScriptCopyCannotCrowdOutRealTranslationOrMoveToNeighboringLine()
+    {
+        var merged = LyricsTranslationMerger.MergeLines(
+            [new LyricsLine(1, 1.3, "明天"), new LyricsLine(1.3, 2, "會有以後")],
+            [new LyricsLine(1.3, 2, "会有以后"), new LyricsLine(1.3, 2, "There is a future")]);
+        Assert.Null(merged[0].Translation);
+        Assert.Equal("There is a future", merged[1].Translation);
+    }
+
+    [Fact]
+    public void MergeLines_PreservesJapaneseLyricsTranslatedIntoSimplifiedChinese()
+    {
+        var merged = LyricsTranslationMerger.MergeLines(
+            [new LyricsLine(1, 2, "東京"), new LyricsLine(2, 3, "あした")],
+            [new LyricsLine(1, 2, "东京"), new LyricsLine(2, 3, "明天")]);
+        Assert.Equal("东京", merged[0].Translation);
+        Assert.Equal("明天", merged[1].Translation);
+    }
+
+    [Fact]
     public void MergeLines_ReservesExactMatchesAndIgnoresSameTextPlaceholders()
     {
         var merged = LyricsTranslationMerger.MergeLines(

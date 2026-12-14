@@ -41,6 +41,50 @@ public sealed class UnreadableSettingsTests : IDisposable
     }
 
     [Theory]
+    [InlineData("")]
+    [InlineData(" ; comments only")]
+    [InlineData("[apple_music_lyrics]")]
+    [InlineData("[apple_music_lyrics\nFontFamily=Arial")]
+    [InlineData("[another_app]\nFontFamily=Arial")]
+    [InlineData("[apple_music_lyrics]\nFontFamily=Arial\nCatalogLookupEnabled=fal")]
+    [InlineData("[apple_music_lyrics]\nFontFamily=Arial\nExternalLyricsEnabled=")]
+    [InlineData("[apple_music_lyrics]\nFontFamily=Arial\nCheckForUpdates=invalid")]
+    [InlineData("[apple_music_lyrics]\nFontFamily=Arial\nCheckForUpdates")]
+    public void DamagedSettingsStayOfflineAndAreNotOverwritten(string contents)
+    {
+        var path = Path.Combine(_root, "settings.ini");
+        File.WriteAllText(path, contents);
+        var store = new IniSettingsStore(path);
+
+        var settings = AppCompositionRoot.LoadSettings(store);
+
+        Assert.True(store.LoadFailed);
+        Assert.IsType<InvalidDataException>(store.LoadError);
+        Assert.False(settings.CatalogLookupEnabled);
+        Assert.False(settings.ExternalLyricsEnabled);
+        Assert.False(settings.CheckForUpdates);
+        Assert.Throws<IOException>(() => store.Save(settings));
+        Assert.Equal(contents, File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void ValidLegacySettingsCanOmitNetworkSwitches()
+    {
+        var path = Path.Combine(_root, "settings.ini");
+        File.WriteAllLines(path, ["[apple_music_lyrics]", "FontFamily=Arial"]);
+        var store = new IniSettingsStore(path);
+
+        var settings = AppCompositionRoot.LoadSettings(store);
+
+        Assert.False(store.LoadFailed);
+        Assert.Equal("Arial", settings.FontFamily);
+        Assert.True(settings.CatalogLookupEnabled);
+        Assert.True(settings.ExternalLyricsEnabled);
+        Assert.True(settings.CheckForUpdates);
+        store.Save(settings);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void AReadableSettingsFileKeepsTheUsersNetworkChoices(bool enabled)

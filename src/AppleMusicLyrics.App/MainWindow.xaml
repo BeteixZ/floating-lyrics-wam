@@ -20,6 +20,7 @@
     <ContextMenu Opened="LyricsContextMenu_OnOpened">
       <MenuItem x:Name="RefreshLyricsMenuItem" Header="{loc:Loc Lyrics.Menu.Rescan}" Click="RefreshLyricsMenuItem_OnClick" />
       <MenuItem x:Name="ChooseLyricsMenuItem" Header="{loc:Loc Lyrics.Menu.Choose}" Click="ChooseLyricsMenuItem_OnClick" />
+      <MenuItem Header="{loc:Loc Tray.Calibration}" Click="Calibrate_OnClick" />
     </ContextMenu>
   </Window.ContextMenu>
   <Grid>

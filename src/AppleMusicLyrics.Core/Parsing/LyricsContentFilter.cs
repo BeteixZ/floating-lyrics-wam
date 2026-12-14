@@ -44,12 +44,16 @@ public static class LyricsContentFilter
             }
         }
         List<LyricsLine>? lines = null;
+        var compareScripts = source.Lines.Any(line => line.Translation is not null)
+            && !ChineseScriptComparison.HasKana(source.Lines);
         for (var index = 0; index < source.Lines.Count; index++)
         {
             var line = source.Lines[index];
             var remove = LyricsTranslationFilter.IsCreditOrNotice(line.Text)
                 || headers.Contains(index) || IsSectionOrPerformerLabel(line.Text, artists);
             var translation = LyricsTranslationFilter.Clean(line.Translation);
+            if (compareScripts && translation is not null && ChineseScriptComparison.IsCopy(line, translation))
+                translation = null;
             if (lines is null && (remove || translation != line.Translation))
             {
                 lines = new List<LyricsLine>(source.Lines.Count);
