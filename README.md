@@ -9,7 +9,7 @@
 [![Latest release](https://img.shields.io/github/v/release/BeteixZ/floating-lyrics-wam?label=release&color=ff2f5f)](https://github.com/BeteixZ/floating-lyrics-wam/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/BeteixZ/floating-lyrics-wam/total?color=ff4f8b)](https://github.com/BeteixZ/floating-lyrics-wam/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/BeteixZ/floating-lyrics-wam/build.yml?branch=main&label=build)](https://github.com/BeteixZ/floating-lyrics-wam/actions/workflows/build.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-blue)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4)
 ![.NET](https://img.shields.io/badge/.NET-10-512BD4)
 
@@ -158,7 +158,9 @@ Issues and pull requests are welcome. When reporting a lyrics problem, include t
 
 ## License
 
-Project-authored code is licensed under the [MIT License](LICENSE). The QQ Music and NetEase Cloud Music port includes files derived from LyricsKit under the [Mozilla Public License 2.0](licenses/MPL-2.0.txt). See [Third-party notices](THIRD_PARTY_NOTICES.md) for the covered files, fixed upstream revision, credits, and source availability instructions.
+Project-authored code is source-available under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Section 2 excludes Anthropic and related parties from the license grant. Independent users may choose their own tools for their own non-Anthropic purposes under Section 2(c).
+
+The QQ Music and NetEase Cloud Music port includes files derived from LyricsKit under the [Mozilla Public License 2.0](licenses/MPL-2.0.txt). See [Third-party notices](THIRD_PARTY_NOTICES.md) for the covered files, fixed upstream revision, credits, and source availability instructions.
 
 Software licenses cover the code. They do not grant authorization to use a music service's private interfaces or rights to reproduce, redistribute, or commercially use returned lyrics.
 

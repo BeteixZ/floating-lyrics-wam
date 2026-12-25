@@ -1,6 +1,6 @@
 # Third-party notices
 
-Apple Music Lyrics combines project-authored MIT-licensed code with the LyricsKit-derived files described below. The root [LICENSE](LICENSE) applies to the project-authored code; it does not replace the licenses attached to third-party or derived files.
+Apple Music Lyrics combines project-authored code under MITNC-1.0 with the LyricsKit-derived files described below. The root [LICENSE](LICENSE) applies to the project-authored code. Third-party and derived files retain their respective licenses.
 
 ## LyricsKit: QQ Music and NetEase Cloud Music port
 
@@ -23,7 +23,7 @@ The pinned `QQMusicQrcDecrypter.swift` includes `QrcDecoder` and `QrcDecodeHelpe
 
 The covered source files, including this project's modifications to them, are made available under the **Mozilla Public License, version 2.0 (MPL-2.0)**. Each covered file carries its MPL notice and upstream reference. The complete license is included in [licenses/MPL-2.0.txt](licenses/MPL-2.0.txt), copied without modification from the [pinned upstream LICENSE](https://github.com/MxIris-LyricsX-Project/LyricsKit/blob/6f071990d0c9c6f48d29284db805990bffb912ed/LICENSE).
 
-Independent files that contain no LyricsKit-derived code remain under the project's MIT license. In particular, the shared provider orchestration, matching and translation-alignment helpers, core lyric models, and WPF word-highlighting/translation UI outside the `QQMusic` and `NetEase` directories are project-authored code.
+Independent files that contain no LyricsKit-derived code use the project's MITNC-1.0 license. In particular, the shared provider orchestration, matching and translation-alignment helpers, core lyric models, and WPF word-highlighting/translation UI outside the `QQMusic` and `NetEase` directories are project-authored code.
 
 ### Obtaining the corresponding source
 

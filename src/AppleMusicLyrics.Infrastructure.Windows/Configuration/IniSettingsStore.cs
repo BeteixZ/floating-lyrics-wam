@@ -38,9 +38,16 @@ public sealed class IniSettingsStore : ISettingsStore
 
     private readonly string _path;
 
-    public IniSettingsStore(string path)
+    private readonly Action<TimeSpan> _waitBeforeRetry;
+
+    public IniSettingsStore(string path) : this(path, Thread.Sleep)
+    {
+    }
+
+    internal IniSettingsStore(string path, Action<TimeSpan> waitBeforeRetry)
     {
         _path = path;
+        _waitBeforeRetry = waitBeforeRetry;
     }
 
     /// <summary>
@@ -248,7 +255,7 @@ public sealed class IniSettingsStore : ISettingsStore
         return number >= bounds.Min && number <= bounds.Max;
     }
 
-    private static string[] ReadAllLinesWithRetry(string path)
+    private string[] ReadAllLinesWithRetry(string path)
     {
         for (var attempt = 1; ; attempt++)
         {
@@ -260,7 +267,7 @@ public sealed class IniSettingsStore : ISettingsStore
                 && error is not FileNotFoundException and not DirectoryNotFoundException)
             {
                 // Antivirus and sync clients usually hold the file only briefly.
-                Thread.Sleep(ReadRetryDelay);
+                _waitBeforeRetry(ReadRetryDelay);
             }
         }
     }

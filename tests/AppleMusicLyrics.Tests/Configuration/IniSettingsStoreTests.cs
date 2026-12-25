@@ -527,21 +527,22 @@ public sealed class IniSettingsStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task Load_RetriesABrieflyLockedFile()
+    public void Load_RetriesABrieflyLockedFile()
     {
         var path = Path.Combine(_root, "briefly-locked.ini");
         File.WriteAllLines(path, ["[apple_music_lyrics]", "FontFamily=Arial"]);
-        var store = new IniSettingsStore(path);
-        var lockStream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
-        var release = Task.Run(async () =>
+        using var lockStream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        var retries = 0;
+        var store = new IniSettingsStore(path, _ =>
         {
-            await Task.Delay(60);
+            // Release only after the first read encounters the real file lock.
+            retries++;
             lockStream.Dispose();
         });
 
         var loaded = store.Load();
-        await release;
 
+        Assert.Equal(1, retries);
         Assert.False(store.LoadFailed);
         Assert.Equal("Arial", loaded.FontFamily);
     }

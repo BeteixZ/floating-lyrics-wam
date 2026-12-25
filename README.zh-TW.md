@@ -9,7 +9,7 @@
 [![最新版本](https://img.shields.io/github/v/release/BeteixZ/floating-lyrics-wam?label=release&color=ff2f5f)](https://github.com/BeteixZ/floating-lyrics-wam/releases/latest)
 [![下載次數](https://img.shields.io/github/downloads/BeteixZ/floating-lyrics-wam/total?color=ff4f8b)](https://github.com/BeteixZ/floating-lyrics-wam/releases)
 [![建置](https://img.shields.io/github/actions/workflow/status/BeteixZ/floating-lyrics-wam/build.yml?branch=main&label=build)](https://github.com/BeteixZ/floating-lyrics-wam/actions/workflows/build.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-blue)](LICENSE)
 ![平台](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4)
 ![.NET](https://img.shields.io/badge/.NET-10-512BD4)
 
@@ -158,7 +158,9 @@ dotnet test AppleMusicLyrics.sln -c Release --no-build
 
 ## 授權條款
 
-本專案自有程式碼採用 [MIT 授權條款](LICENSE)。QQ 音樂與網易雲音樂的移植程式碼包含源自 LyricsKit 的檔案，採用 [Mozilla Public License 2.0](licenses/MPL-2.0.txt)。涉及的檔案、固定的上游版本、致謝與原始碼取得方式請見 [Third-party notices](THIRD_PARTY_NOTICES.md)。
+本專案自有程式碼採用 [MIT + NO CLAUDE 授權條款（MITNC-1.0）](LICENSE)，原始碼公開。第 2 條將 Anthropic 及相關方排除在授權範圍之外。依第 2(c) 條，獨立使用者為自身目的使用程式碼時，只要用途與 Anthropic 無關，仍可自行選擇工具。
+
+QQ 音樂與網易雲音樂的移植程式碼包含源自 LyricsKit 的檔案，採用 [Mozilla Public License 2.0](licenses/MPL-2.0.txt)。涉及的檔案、固定的上游版本、致謝與原始碼取得方式請見 [Third-party notices](THIRD_PARTY_NOTICES.md)。
 
 軟體授權條款只適用於程式碼，並不授予使用音樂服務私有介面的權限，也不授予重製、再散布或商業使用所回傳歌詞的權利。
 
